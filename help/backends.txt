@@ -36,7 +36,7 @@ of BASE_PORT.
 
 To move a pool to another operating system, change RUN and IMAGE or DISK
 in its file and restart it. To use another hypervisor, write a new
-script. The ones above are about twenty lines each.
+script. The ones above are under fifty lines each.
 
 GitHub publishes its runner for Linux, Windows and macOS only. FreeBSD
 and other systems can run as virtual machines inside a Linux job, or

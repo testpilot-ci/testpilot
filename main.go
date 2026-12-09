@@ -1,8 +1,8 @@
 // The testpilot command keeps a pool of self-hosted GitHub Actions runners
-// on machines you own. Every runner lives for exactly one job. A slot asks
-// GitHub for a single-use runner, hands it to a backend script that boots a
-// fresh container or virtual machine, waits for the job to finish, and then
-// starts over with a new one.
+// on machines you own or rent. Every runner lives for exactly one job. A
+// slot asks GitHub for a single-use runner, hands it to a backend script
+// that boots a fresh container or virtual machine, waits for the job to
+// finish, and then starts over with a new one.
 //
 // Run testpilot help to learn the rest.
 package main

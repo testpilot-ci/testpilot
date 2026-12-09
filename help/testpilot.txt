@@ -1,6 +1,6 @@
-Testpilot keeps self-hosted GitHub Actions runners on machines you own.
-Every job gets a fresh container or virtual machine, and the machine is
-thrown away when the job is done.
+Testpilot keeps self-hosted GitHub Actions runners on machines you own
+or rent. Every job gets a fresh container or virtual machine, and the
+machine is thrown away when the job is done.
 
     testpilot run          start the pool described by the environment
     testpilot check        check the settings and the GitHub App
@@ -17,7 +17,7 @@ one file for the pool.
 
 The topics are
 
-    setup      connect to GitHub and install on Linux or a Mac
+    setup      connect to GitHub and install on Linux, a Mac or Windows
     backends   how a pool boots machines, and how to write your own
     images     build Linux, Windows and macOS runner images
     logs       what the run log keeps and how to search it

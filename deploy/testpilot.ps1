@@ -1,7 +1,7 @@
 # Runs one pool on Windows, with the settings from github.env and the pool's
 # own file. Task Scheduler starts one copy per pool at boot.
 #
-#   powershell -ExecutionPolicy Bypass -File C:\testpilot\testpilot.ps1 windows
+#   powershell -ExecutionPolicy Bypass -File C:\testpilot\testpilot.ps1 windows-hyperv
 param([Parameter(Mandatory)][string]$Pool)
 $ErrorActionPreference = 'Stop'
 $dir = 'C:\testpilot'

@@ -76,8 +76,8 @@ func once(ctx context.Context, cfg config, gh *GitHub, name string, slot int) er
 }
 
 // backend runs the backend script, passing each line it prints to onLine and
-// echoing it to standard output. The script gets its own process group, so a
-// timeout or shutdown stops everything it started, not just the script.
+// echoing it to standard output. A timeout or shutdown stops everything the
+// script started, not just the script.
 func backend(ctx context.Context, cfg config, name, jit string, slot int, onLine func(string)) error {
 	ctx, cancel := context.WithTimeout(ctx, cfg.Timeout)
 	defer cancel()

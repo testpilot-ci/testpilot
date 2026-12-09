@@ -58,8 +58,7 @@ A Windows PC
 
 Turn on Hyper-V, then put testpilot.exe, the backends folder and
 deploy\testpilot.ps1 in C:\testpilot, with github.env and a pools folder
-beside them. Start each pool at boot with Task Scheduler, as an account in
-the Hyper-V Administrators group.
+beside them. Start each pool at boot with Task Scheduler.
 
     schtasks /create /tn testpilot-windows /sc onstart /ru SYSTEM /tr "powershell -ExecutionPolicy Bypass -File C:\testpilot\testpilot.ps1 windows-hyperv"
 
