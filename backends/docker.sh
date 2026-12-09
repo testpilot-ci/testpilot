@@ -8,13 +8,20 @@ set -euo pipefail
 trap 'docker rm -f "$TESTPILOT_NAME" >/dev/null 2>&1 || true' EXIT
 trap 'exit 143' TERM INT
 
-# Each slot gets CPUS cores of its own, counting from FIRST_CPU, so that a
-# job sees the right count in nproc and slots do not crowd each other. On a
-# host with too few cores the slots share them instead.
+# Each slot gets CPUS cores of its own, so that a job sees the right count in
+# nproc and slots do not crowd each other. They come in order from the cores
+# Testpilot may run on, starting at FIRST_CPU, and may have gaps in their
+# numbers. On a host with too few cores the slots share them instead.
 cpus=${CPUS:-2}
-first=$(( ${FIRST_CPU:-0} + TESTPILOT_SLOT * cpus ))
+allowed=()
+for range in $(taskset -cp $$ | sed 's/.*: //; s/,/ /g'); do
+  for cpu in $(seq "${range%-*}" "${range#*-}"); do
+    if (( cpu >= ${FIRST_CPU:-0} )); then allowed+=("$cpu"); fi
+  done
+done
+mine=("${allowed[@]:TESTPILOT_SLOT * cpus:cpus}")
 pin=(--cpus "$cpus")
-(( first + cpus <= $(nproc) )) && pin=(--cpuset-cpus "$first-$(( first + cpus - 1 ))")
+(( ${#mine[@]} == cpus )) && pin=(--cpuset-cpus "$(IFS=,; echo "${mine[*]}")")
 
 echo "::testpilot:: IMAGE_ID=$(docker image inspect -f '{{.Id}}' "$IMAGE" 2>/dev/null)"
 
