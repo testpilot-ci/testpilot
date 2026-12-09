@@ -1,0 +1,263 @@
+package main
+
+import (
+	"bytes"
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+)
+
+const stamp = "2006-01-02T15:04:05.000Z07:00"
+
+// A run is one runner's life, from the moment its machine starts to boot to
+// the moment it is gone. Testpilot learns what happened by reading the
+// backend's output. The GitHub runner says when it is ready and when a job
+// starts and ends, and the hook in the runner image prints lines such as
+//
+//	::testpilot:: REPOSITORY=acme/api
+//
+// to name the job it picked up.
+type run struct {
+	record
+	start, ready, job, jobEnd time.Time
+	serverURL                 string
+}
+
+// A record is one line of runs.jsonl.
+type record struct {
+	Time       string   `json:"time"`
+	Host       string   `json:"host"`
+	Pool       string   `json:"pool"`
+	Slot       int      `json:"slot"`
+	Runner     string   `json:"runner"`
+	Labels     []string `json:"labels"`
+	Backend    string   `json:"backend"`
+	Image      string   `json:"image,omitempty"`
+	Repository string   `json:"repository,omitempty"`
+	Workflow   string   `json:"workflow,omitempty"`
+	Job        string   `json:"job,omitempty"`
+	RunID      string   `json:"run_id,omitempty"`
+	RunAttempt string   `json:"run_attempt,omitempty"`
+	RunURL     string   `json:"run_url,omitempty"`
+	SHA        string   `json:"sha,omitempty"`
+	Ref        string   `json:"ref,omitempty"`
+	Actor      string   `json:"actor,omitempty"`
+	Event      string   `json:"event,omitempty"`
+	Result     string   `json:"result,omitempty"`
+	BootMS     int64    `json:"boot_ms,omitempty"`
+	IdleMS     int64    `json:"idle_ms,omitempty"`
+	JobMS      int64    `json:"job_ms,omitempty"`
+	TotalMS    int64    `json:"total_ms"`
+	Expired    bool     `json:"expired"`
+	Error      string   `json:"error,omitempty"`
+	Log        string   `json:"log,omitempty"`
+}
+
+func newRun(cfg config, name string, slot int) *run {
+	now := time.Now()
+	return &run{start: now, record: record{
+		Time: now.UTC().Format(stamp), Host: cfg.Host, Pool: cfg.Pool, Slot: slot, Runner: name,
+		Labels: cfg.Labels, Backend: cfg.Backend, Image: cfg.Image,
+	}}
+}
+
+func (r *run) line(s string) {
+	now := time.Now()
+	if _, kv, ok := strings.Cut(s, "::testpilot:: "); ok {
+		key, val, _ := strings.Cut(kv, "=")
+		val = strings.TrimSpace(val)
+		val = val[:min(len(val), 256)]
+		// The hook runs before the job's first step, so the first value is
+		// the one to trust.
+		if f := r.jobField(strings.TrimSpace(key)); f != nil && *f == "" {
+			*f = val
+		}
+		return
+	}
+	switch {
+	case r.ready.IsZero() && strings.Contains(s, "Listening for Jobs"):
+		r.ready = now
+	case r.job.IsZero() && strings.Contains(s, "Running job:"):
+		r.job = now
+	case r.jobEnd.IsZero() && strings.Contains(s, "completed with result:"):
+		r.jobEnd = now
+		_, result, _ := strings.Cut(s, "completed with result:")
+		r.Result = strings.TrimSpace(result)
+	}
+}
+
+func (r *run) jobField(key string) *string {
+	switch key {
+	case "REPOSITORY":
+		return &r.Repository
+	case "WORKFLOW":
+		return &r.Workflow
+	case "JOB":
+		return &r.Job
+	case "RUN_ID":
+		return &r.RunID
+	case "RUN_ATTEMPT":
+		return &r.RunAttempt
+	case "SHA":
+		return &r.SHA
+	case "REF":
+		return &r.Ref
+	case "ACTOR":
+		return &r.Actor
+	case "EVENT_NAME":
+		return &r.Event
+	case "SERVER_URL":
+		return &r.serverURL
+	}
+	return nil
+}
+
+// finish completes the record once the runner is gone.
+func (r *run) finish(err error, expired bool) record {
+	end := time.Now()
+	ms := func(from, to time.Time) int64 { return to.Sub(from).Milliseconds() }
+
+	rec := r.record
+	rec.TotalMS, rec.Expired = ms(r.start, end), expired
+	if err != nil {
+		rec.Error = err.Error()
+	}
+	if !r.ready.IsZero() {
+		rec.BootMS = ms(r.start, r.ready)
+	}
+	if !r.job.IsZero() {
+		rec.IdleMS = ms(cmp.Or(r.ready, r.start), r.job)
+		rec.JobMS = ms(r.job, cmp.Or(r.jobEnd, end))
+	}
+	if r.serverURL != "" && rec.Repository != "" && rec.RunID != "" {
+		rec.RunURL = r.serverURL + "/" + rec.Repository + "/actions/runs/" + rec.RunID
+	}
+	return rec
+}
+
+// A runLog keeps one runner's output in LOG_DIR/<day>/<runner>.log and adds
+// its record to runs.jsonl in the same folder. A nil runLog does nothing,
+// which is how logging is turned off.
+type runLog struct {
+	dir, day, name string
+	f              *os.File
+}
+
+func openRunLog(dir string, r *run) *runLog {
+	if dir == "" {
+		return nil
+	}
+	day := r.start.Format(time.DateOnly)
+	name := filepath.Join(day, r.Runner+".log")
+	if err := os.MkdirAll(filepath.Join(dir, day), 0o700); err != nil {
+		slog.Warn("no run log for this runner", "err", err)
+		return nil
+	}
+	f, err := os.OpenFile(filepath.Join(dir, name), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		slog.Warn("no run log for this runner", "err", err)
+		return nil
+	}
+	fmt.Fprintf(f, "# testpilot runner=%s host=%s pool=%s slot=%d backend=%s image=%s\n",
+		r.Runner, r.Host, r.Pool, r.Slot, r.Backend, r.Image)
+	return &runLog{dir: dir, day: day, name: name, f: f}
+}
+
+func (l *runLog) line(s string) {
+	if l != nil {
+		fmt.Fprintf(l.f, "%s %s\n", time.Now().UTC().Format(stamp), s)
+	}
+}
+
+// jsonl keeps the slots of one process from writing to runs.jsonl at the same
+// time. Each record goes out in a single write, so pools that share a folder
+// do not interleave either.
+var jsonl sync.Mutex
+
+func (l *runLog) close(rec *record) {
+	if l == nil {
+		return
+	}
+	rec.Log = l.name
+	fmt.Fprintf(l.f, "# finished result=%s total_ms=%d expired=%t error=%s\n", rec.Result, rec.TotalMS, rec.Expired, rec.Error)
+	l.f.Close()
+
+	b, err := json.Marshal(rec)
+	if err == nil {
+		jsonl.Lock()
+		err = appendFile(filepath.Join(l.dir, l.day, "runs.jsonl"), append(b, '\n'))
+		jsonl.Unlock()
+	}
+	if err != nil {
+		slog.Warn("could not record the run", "err", err)
+	}
+}
+
+func appendFile(path string, b []byte) error {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(b)
+	return errors.Join(err, f.Close())
+}
+
+// recentRuns returns up to n of the newest records in dir, oldest first.
+func recentRuns(dir string, n int) ([]record, error) {
+	days, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	var recs []record
+	for i := len(days) - 1; i >= 0 && len(recs) < n; i-- {
+		b, err := os.ReadFile(filepath.Join(dir, days[i].Name(), "runs.jsonl"))
+		if err != nil {
+			continue
+		}
+		var day []record
+		for line := range bytes.Lines(b) {
+			var rec record
+			if json.Unmarshal(line, &rec) == nil {
+				day = append(day, rec)
+			}
+		}
+		recs = append(day, recs...)
+	}
+	return recs[max(0, len(recs)-n):], nil
+}
+
+// pruneLoop deletes day folders older than keep, now and once an hour.
+func pruneLoop(ctx context.Context, dir string, keep time.Duration) {
+	if dir == "" || keep == 0 {
+		return
+	}
+	for {
+		prune(dir, time.Now().Add(-keep))
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(time.Hour):
+		}
+	}
+}
+
+func prune(dir string, before time.Time) {
+	cutoff := before.Format(time.DateOnly)
+	days, _ := os.ReadDir(dir)
+	for _, d := range days {
+		if _, err := time.Parse(time.DateOnly, d.Name()); err != nil || !d.IsDir() || d.Name() >= cutoff {
+			continue
+		}
+		if os.RemoveAll(filepath.Join(dir, d.Name())) == nil {
+			slog.Info("deleted old run logs", "day", d.Name())
+		}
+	}
+}

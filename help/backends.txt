@@ -1,0 +1,39 @@
+A backend is a program that boots one machine, runs one job on it, and
+throws the machine away. Testpilot starts it with three variables set.
+
+    RUNNER_NAME   a name unique to this runner
+    RUNNER_JIT    the single-use runner configuration from GitHub
+    RUNNER_SLOT   the slot number, counting from 0
+
+Every other variable in the pool's environment is passed along, so the
+pool file can carry settings for its backend. When the backend exits the
+runner is done. If it runs past JOB_TIMEOUT, or testpilot is stopped, its
+process group gets SIGTERM and, two minutes later, SIGKILL.
+
+Three backends come with testpilot.
+
+    docker.sh   Linux containers on a Linux host. They start in seconds
+                and many fit on one machine.
+                IMAGE CPUS MEMORY NETWORK DOCKER_ARGS
+
+    qemu.sh     virtual machines, with KVM on Linux or HVF on a Mac. Use
+                it for Windows, Linux, and Windows on ARM.
+                DISK CPUS MEMORY BASE_PORT DISK_IF QEMU_BIN QEMU_ARGS
+
+    tart.sh     macOS and Linux virtual machines on Apple silicon. Apple
+                allows two macOS machines at a time on one Mac.
+                IMAGE CPUS MEMORY_MB TART_ARGS
+
+The virtual machine backends log in to the guest over SSH, with SSH_KEY
+as GUEST_USER, and run GUEST_CMD with the runner configuration on its
+standard input. Pools that use qemu.sh on one host need different values
+of BASE_PORT.
+
+To move a pool to another operating system, change RUN and IMAGE or DISK
+in its file and restart it. To use another hypervisor, write a new
+script. The ones above are about twenty lines each.
+
+GitHub publishes its runner for Linux, Windows and macOS only. FreeBSD
+and other systems can run as virtual machines inside a Linux job, or
+natively with a community port of the runner, if the port accepts a
+single-use configuration.

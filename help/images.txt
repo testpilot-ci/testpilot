@@ -1,0 +1,34 @@
+Linux containers are built from images/linux/Dockerfile.
+
+    docker build -t testpilot/runner-linux -f images/linux/Dockerfile images
+    docker network create -o com.docker.network.bridge.name=tp0 testpilot
+
+A virtual machine image is a disk with sshd running, a user who accepts
+the testpilot SSH key, the GitHub runner, and the start-runner script from
+images/guest. Every job boots a copy-on-write clone of the disk, so the
+image itself never changes. Make the key once per host.
+
+    ssh-keygen -t ed25519 -N '' -f vm_key
+
+macOS with tart
+
+    tart clone ghcr.io/cirruslabs/macos-tahoe-xcode:latest testpilot-macos
+    tart run --no-graphics testpilot-macos &
+    ip=$(tart ip --wait 120 testpilot-macos)
+    scp -r images/guest admin@$ip:testpilot-guest
+    ssh admin@$ip testpilot-guest/setup-unix.sh "$(cat vm_key.pub)"
+    tart stop testpilot-macos
+
+Linux with QEMU
+
+    Install any Linux on a qcow2 disk, with a user named runner who has
+    passwordless sudo. Copy images/guest into it and run setup-unix.sh as
+    above. Shut it down and point DISK at the file.
+
+Windows with QEMU
+
+    Install Windows on a qcow2 disk, with the virtio drivers attached so
+    the installer can see the disk. Copy images/guest into Windows and run
+    setup-windows.ps1 from an elevated PowerShell, giving the public key
+    with -PublicKey. Install whatever your jobs need, shut it down, and
+    point DISK at the file. Windows on ARM on a Mac is done the same way.

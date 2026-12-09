@@ -1,0 +1,60 @@
+Testpilot needs a GitHub App to register runners, a host to run on, and
+at least one pool.
+
+The GitHub App
+
+    1. Create an App under your organization's developer settings. Turn
+       the webhook off. Give it the organization permission Self-hosted
+       runners, read and write. For a personal account, where the target
+       is owner/repo, give it the repository permission Administration,
+       read and write, instead.
+    2. Note the App ID and generate a private key. Make one key per host,
+       so that a lost host can be cut off without touching the others.
+    3. Install the App on the organization. The installation ID is the
+       number at the end of the installation's settings address.
+    4. Create a runner group that only your private repositories may use.
+       Leave public repositories off. The group's ID is in its address.
+
+These go in github.env, which every pool on a host shares.
+
+    GITHUB_TARGET=my-org
+    GITHUB_APP_ID=123456
+    GITHUB_INSTALLATION_ID=12345678
+    GITHUB_APP_KEY=/etc/testpilot/app.pem
+    GITHUB_RUNNER_GROUP_ID=3
+
+A Linux host
+
+    go build -o testpilot .
+    sudo useradd --system --create-home --home-dir /var/lib/testpilot testpilot
+    sudo usermod -aG docker,kvm testpilot
+    sudo install -m 755 testpilot /usr/local/bin/
+    sudo mkdir -p /opt/testpilot /etc/testpilot/pools
+    sudo cp -r backends /opt/testpilot/
+    sudo cp deploy/testpilot@.service /etc/systemd/system/
+    sudo nft -f deploy/testpilot.nft
+
+Put github.env and the key in /etc/testpilot, owned by testpilot and
+readable by nobody else. Put one file per pool in /etc/testpilot/pools,
+starting from the examples in deploy/pools. Then start a pool.
+
+    sudo systemctl enable --now testpilot@linux
+    journalctl -fu testpilot@linux
+
+A Mac
+
+    brew install cirruslabs/cli/tart qemu
+    sudo install -m 755 testpilot /usr/local/bin/
+    sudo mkdir -p /usr/local/opt/testpilot /usr/local/etc/testpilot/pools /usr/local/var/testpilot
+    sudo chown -R "$USER" /usr/local/opt/testpilot /usr/local/etc/testpilot /usr/local/var/testpilot
+    cp -r backends /usr/local/opt/testpilot/
+    cp deploy/testpilot.plist ~/Library/LaunchAgents/testpilot.macos.plist
+    launchctl load -w ~/Library/LaunchAgents/testpilot.macos.plist
+
+The same files go in /usr/local/etc/testpilot. Keep the Mac on power and
+stop it from sleeping with sudo pmset -c sleep 0 disablesleep 1.
+
+Once a pool is running, its runners appear under the organization's
+Actions settings, and workflows reach them by label.
+
+    runs-on: [self-hosted, linux, x64]

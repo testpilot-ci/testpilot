@@ -1,0 +1,164 @@
+package main
+
+import (
+	"cmp"
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+)
+
+type config struct {
+	Pool      string
+	Size      int
+	Labels    []string
+	Run       string
+	Timeout   time.Duration
+	TTL       time.Duration
+	Retry     time.Duration
+	LogDir    string
+	Retention time.Duration
+
+	Host    string
+	Backend string
+	Image   string
+}
+
+type setting struct{ key, def, about string }
+
+// settings lists every variable testpilot reads. A setting without a default
+// must be given.
+var settings = []setting{
+	{"GITHUB_TARGET", "", "organization, or owner/repo for a personal account"},
+	{"GITHUB_APP_ID", "", "ID of the GitHub App"},
+	{"GITHUB_INSTALLATION_ID", "", "ID of the App's installation"},
+	{"GITHUB_APP_KEY", "", "path to the App's private key"},
+	{"GITHUB_RUNNER_GROUP_ID", "1", "runner group that new runners join"},
+	{"GITHUB_API", "https://api.github.com", "API address, for GitHub Enterprise Server"},
+	{"POOL", "", "name of this pool, used in runner names"},
+	{"SIZE", "1", "number of runners to keep alive"},
+	{"LABELS", "", "runner labels, separated by commas"},
+	{"RUN", "", "backend that boots one machine"},
+	{"JOB_TIMEOUT", "6h", "longest a runner may live, busy or not"},
+	{"RUNNER_TTL", "0", "replace runners idle this long, 0 for never"},
+	{"RETRY_DELAY", "30s", "pause after a runner fails"},
+	{"LOG_DIR", "logs", "folder for run logs, or off"},
+	{"LOG_RETENTION", "30d", "delete run logs older than this, 0 to keep them"},
+}
+
+func load() (config, *GitHub, error) {
+	var e env
+	host, _ := os.Hostname()
+	host, _, _ = strings.Cut(strings.ToLower(host), ".")
+
+	cfg := config{
+		Pool:      e.str("POOL"),
+		Size:      e.num("SIZE"),
+		Labels:    strings.FieldsFunc(e.str("LABELS"), func(r rune) bool { return r == ',' || r == ' ' }),
+		Run:       e.str("RUN"),
+		Timeout:   e.dur("JOB_TIMEOUT"),
+		TTL:       e.dur("RUNNER_TTL"),
+		Retry:     e.dur("RETRY_DELAY"),
+		LogDir:    e.str("LOG_DIR"),
+		Retention: e.dur("LOG_RETENTION"),
+		Host:      host,
+		Image:     cmp.Or(os.Getenv("IMAGE"), os.Getenv("DISK")),
+	}
+	cfg.Backend = filepath.Base(cfg.Run)
+
+	gh := &GitHub{
+		API:       strings.TrimRight(e.str("GITHUB_API"), "/"),
+		Target:    e.str("GITHUB_TARGET"),
+		AppID:     e.str("GITHUB_APP_ID"),
+		InstallID: e.str("GITHUB_INSTALLATION_ID"),
+		GroupID:   e.num("GITHUB_RUNNER_GROUP_ID"),
+		HTTP:      &http.Client{Timeout: 30 * time.Second},
+	}
+
+	if cfg.Size < 1 {
+		e.fail("SIZE must be at least 1")
+	}
+	if cfg.Timeout <= 0 {
+		e.fail("JOB_TIMEOUT must be longer than zero")
+	}
+	if cfg.Run != "" {
+		if _, err := exec.LookPath(cfg.Run); err != nil {
+			e.fail("RUN cannot be started (%v)", err)
+		}
+	}
+	if cfg.LogDir == "off" {
+		cfg.LogDir = ""
+	} else if err := os.MkdirAll(cfg.LogDir, 0o700); err != nil {
+		e.fail("LOG_DIR cannot be created (%v)", err)
+	}
+	if path := e.str("GITHUB_APP_KEY"); path != "" {
+		var err error
+		if gh.Key, err = loadKey(path); err != nil {
+			e.fail("GITHUB_APP_KEY cannot be read (%v)", err)
+		}
+	}
+	if e.errs != nil {
+		e.fail("Run testpilot config to see every setting.")
+	}
+	return cfg, gh, errors.Join(e.errs...)
+}
+
+// An env reads settings from the environment and collects every problem it
+// finds, so that a bad configuration is reported all at once.
+type env struct{ errs []error }
+
+func (e *env) fail(format string, args ...any) {
+	e.errs = append(e.errs, fmt.Errorf(format, args...))
+}
+
+func (e *env) str(key string) string {
+	var def string
+	for _, s := range settings {
+		if s.key == key {
+			def = s.def
+		}
+	}
+	v := cmp.Or(strings.TrimSpace(os.Getenv(key)), def)
+	if v == "" {
+		e.fail("%s is not set", key)
+	}
+	return v
+}
+
+func (e *env) num(key string) int {
+	n, err := strconv.Atoi(e.str(key))
+	if err != nil {
+		e.fail("%s must be a whole number", key)
+	}
+	return n
+}
+
+func (e *env) dur(key string) time.Duration {
+	d, err := parseDuration(e.str(key))
+	if err != nil {
+		e.fail("%s %v", key, err)
+	}
+	return d
+}
+
+// parseDuration accepts Go durations such as 90s or 1h30m, a bare number of
+// milliseconds, or a number of days written as 30d.
+func parseDuration(s string) (time.Duration, error) {
+	if ms, err := strconv.ParseInt(s, 10, 64); err == nil {
+		s = fmt.Sprint(ms, "ms")
+	} else if days, ok := strings.CutSuffix(s, "d"); ok {
+		if n, err := strconv.ParseInt(days, 10, 64); err == nil {
+			s = fmt.Sprint(n*24, "h")
+		}
+	}
+	d, err := time.ParseDuration(s)
+	if err == nil && d < 0 {
+		err = errors.New("must not be negative")
+	}
+	return d, err
+}

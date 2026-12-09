@@ -1,0 +1,174 @@
+// The testpilot command keeps a pool of self-hosted GitHub Actions runners
+// on machines you own. Every runner lives for exactly one job. A slot asks
+// GitHub for a single-use runner, hands it to a backend script that boots a
+// fresh container or virtual machine, waits for the job to finish, and then
+// starts over with a new one.
+//
+// Run testpilot help to learn the rest.
+package main
+
+import (
+	"cmp"
+	"context"
+	"embed"
+	"fmt"
+	"log/slog"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+	"text/tabwriter"
+	"time"
+)
+
+const version = "0.1.0"
+
+//go:embed help
+var helpFiles embed.FS
+
+func main() {
+	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, nil)))
+	cmd, args := "help", os.Args[1:]
+	if len(args) > 0 {
+		cmd, args = args[0], args[1:]
+	}
+
+	var err error
+	switch cmd {
+	case "run":
+		err = runPool()
+	case "check":
+		err = check()
+	case "config":
+		showConfig()
+	case "runs":
+		err = showRuns(args)
+	case "help", "-h", "--help":
+		err = help(args)
+	case "version", "--version":
+		fmt.Println("testpilot", version)
+	default:
+		fmt.Fprintf(os.Stderr, "testpilot has no command %q.\n\n", cmd)
+		help(nil)
+		os.Exit(2)
+	}
+	if err != nil {
+		for line := range strings.Lines(err.Error()) {
+			fmt.Fprint(os.Stderr, "testpilot: ", line)
+		}
+		fmt.Fprintln(os.Stderr)
+		os.Exit(1)
+	}
+}
+
+func runPool() error {
+	cfg, gh, err := load()
+	if err != nil {
+		return err
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	slog.Info("starting", "pool", cfg.Pool, "size", cfg.Size, "labels", cfg.Labels, "run", cfg.Run, "logs", cfg.LogDir)
+
+	var wg sync.WaitGroup
+	wg.Go(func() { pruneLoop(ctx, cfg.LogDir, cfg.Retention) })
+	for slot := range cfg.Size {
+		wg.Go(func() { keepAlive(ctx, cfg, gh, slot) })
+	}
+	wg.Wait()
+	slog.Info("stopped")
+	return nil
+}
+
+func check() error {
+	cfg, gh, err := load()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	n, err := gh.CountRunners(ctx)
+	if err != nil {
+		return fmt.Errorf("GitHub refused the App\n%w", err)
+	}
+	fmt.Printf("The App can manage runners for %s, which has %d registered right now.\n", gh.Target, n)
+	fmt.Printf("Pool %s will keep %d runners labelled %s, started by %s.\n",
+		cfg.Pool, cfg.Size, strings.Join(cfg.Labels, ","), cfg.Run)
+	if dir, err := filepath.Abs(cfg.LogDir); err == nil && cfg.LogDir != "" {
+		fmt.Printf("Run logs go to %s.\n", dir)
+	}
+	return nil
+}
+
+func showConfig() {
+	w := tabwriter.NewWriter(os.Stdout, 0, 4, 3, ' ', 0)
+	for _, s := range settings {
+		v := os.Getenv(s.key)
+		switch {
+		case v == "" && s.def == "":
+			v = "not set"
+		case v == "":
+			v = s.def + " (default)"
+		}
+		fmt.Fprintf(w, "%s\t%s\t%s\n", s.key, v, s.about)
+	}
+	w.Flush()
+	fmt.Print(`
+Durations take Go syntax such as 90s or 1h30m, a plain number of
+milliseconds, or days written as 30d. Any other variable, such as IMAGE
+or CPUS, is passed to the backend. See testpilot help backends.
+`)
+}
+
+func showRuns(args []string) error {
+	n := 20
+	if len(args) > 0 {
+		var err error
+		if n, err = strconv.Atoi(args[0]); err != nil || n < 1 {
+			return fmt.Errorf("testpilot runs takes a number of runs to show, not %q", args[0])
+		}
+	}
+	dir := cmp.Or(os.Getenv("LOG_DIR"), "logs")
+	runs, err := recentRuns(dir, n)
+	if err != nil || len(runs) == 0 {
+		fmt.Printf("No runs are recorded in %s yet.\n", dir)
+		return nil
+	}
+
+	w := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(w, "WHEN\tHOST\tPOOL\tRESULT\tREPOSITORY\tJOB\tTOOK")
+	for _, r := range runs {
+		when, _ := time.Parse(stamp, r.Time)
+		result := r.Result
+		switch {
+		case r.Error != "":
+			result = "error"
+		case r.Expired:
+			result = "expired"
+		}
+		took := (time.Duration(r.TotalMS) * time.Millisecond).Round(100 * time.Millisecond)
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", when.Local().Format("Jan _2 15:04"),
+			r.Host, r.Pool, cmp.Or(result, "-"), cmp.Or(r.Repository, "-"), cmp.Or(r.Job, "-"), took)
+	}
+	return w.Flush()
+}
+
+func help(args []string) error {
+	topic := "testpilot"
+	if len(args) > 0 {
+		topic = args[0]
+	}
+	if topic == "config" {
+		showConfig()
+		return nil
+	}
+	b, err := helpFiles.ReadFile("help/" + topic + ".txt")
+	if err != nil {
+		return fmt.Errorf("there is no help on %q. Run testpilot help to see the topics.", topic)
+	}
+	os.Stdout.Write(b)
+	return nil
+}
