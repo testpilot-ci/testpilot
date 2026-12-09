@@ -72,7 +72,7 @@ func load() (config, *GitHub, error) {
 	}
 	// A runner made from a JIT config carries only the labels it is given,
 	// and workflows ask for self-hosted, so every runner gets it.
-	if !slices.Contains(cfg.Labels, "self-hosted") {
+	if !slices.ContainsFunc(cfg.Labels, func(l string) bool { return strings.EqualFold(l, "self-hosted") }) {
 		cfg.Labels = append([]string{"self-hosted"}, cfg.Labels...)
 	}
 	cfg.Backend = filepath.Base(cfg.Run)

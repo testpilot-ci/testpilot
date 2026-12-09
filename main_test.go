@@ -273,6 +273,7 @@ func TestLabelsIncludeSelfHosted(t *testing.T) {
 		"linux,x64":             "self-hosted linux x64",
 		"self-hosted,linux,x64": "self-hosted linux x64",
 		"linux self-hosted":     "linux self-hosted",
+		"Self-Hosted,linux":     "Self-Hosted linux",
 	} {
 		t.Setenv("LABELS", in)
 		cfg, _, err := load()
