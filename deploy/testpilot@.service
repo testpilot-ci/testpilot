@@ -1,0 +1,30 @@
+# One instance runs one pool. systemctl enable --now testpilot@linux reads
+# /etc/testpilot/github.env and /etc/testpilot/pools/linux.env, and keeps run
+# logs in /var/lib/testpilot/logs.
+[Unit]
+Description=testpilot runner pool %i
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+User=testpilot
+Group=testpilot
+EnvironmentFile=/etc/testpilot/github.env
+EnvironmentFile=/etc/testpilot/pools/%i.env
+WorkingDirectory=/var/lib/testpilot
+Environment=TMPDIR=/var/lib/testpilot/tmp
+ExecStartPre=+/usr/bin/install -d -o testpilot -g testpilot /var/lib/testpilot/tmp
+ExecStart=/usr/local/bin/testpilot run
+Restart=always
+RestartSec=10
+KillMode=mixed
+TimeoutStopSec=180
+
+NoNewPrivileges=yes
+ProtectSystem=full
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/var/lib/testpilot
+
+[Install]
+WantedBy=multi-user.target

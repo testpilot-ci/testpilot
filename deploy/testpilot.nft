@@ -1,0 +1,36 @@
+#!/usr/sbin/nft -f
+# Keeps runners off the local network and off this host, so that a job can
+# reach the internet and nothing else. Load it with sudo nft -f, and include
+# it from /etc/nftables.conf to keep it across reboots. Containers are known
+# by their bridge, tp0. QEMU guests are known by their owner, because user
+# mode networking runs inside the qemu process as the testpilot user.
+
+define private4 = { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, 169.254.0.0/16 }
+define private6 = { fc00::/7, fe80::/10 }
+
+table inet testpilot
+delete table inet testpilot
+table inet testpilot {
+  chain forward {
+    type filter hook forward priority filter - 10; policy accept;
+    iifname "tp0" meta l4proto { tcp, udp } th dport 53 accept
+    iifname "tp0" ip daddr $private4 drop
+    iifname "tp0" ip6 daddr $private6 drop
+  }
+  chain input {
+    type filter hook input priority filter - 10; policy accept;
+    iifname "tp0" meta l4proto { tcp, udp } th dport 53 accept
+    iifname "tp0" drop
+  }
+  chain output {
+    type filter hook output priority filter - 10; policy accept;
+    meta skuid != "testpilot" accept
+    ct state established,related accept
+    meta l4proto { tcp, udp } th dport 53 accept
+    ip daddr 127.0.0.0/8 tcp dport 2200-2999 accept   # testpilot reaching guest sshd
+    ip daddr 127.0.0.0/8 drop
+    ip6 daddr ::1 drop
+    ip daddr $private4 drop
+    ip6 daddr $private6 drop
+  }
+}
