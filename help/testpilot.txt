@@ -4,6 +4,7 @@ machine is thrown away when the job is done.
 
     testpilot run file...          start the pool the files describe
     testpilot check file...        check the settings and the GitHub App
+    testpilot check --boot file... also boot one machine and see it connect
     testpilot config [file...]     show every setting and its value
     testpilot runs [n] [file...]   show the last n runs, 20 by default
     testpilot help topic           read about a topic

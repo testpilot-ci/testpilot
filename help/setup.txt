@@ -54,6 +54,11 @@ A Mac
 The same files go in /usr/local/etc/testpilot. Keep the Mac on power and
 stop it from sleeping with sudo pmset -c sleep 0 disablesleep 1.
 
+A launch agent runs only while its user is logged in, and tart needs that
+session for its virtual machines, so a logout or a reboot stops the pool.
+On a Mac kept for runners, turn on automatic login under Users & Groups
+in System Settings.
+
 A Windows PC
 
 Turn on Hyper-V, then put testpilot.exe and the backends folder in
@@ -65,7 +70,13 @@ pool at boot with Task Scheduler.
 The Linux build also runs inside WSL2 on Windows 11, where docker.sh and
 qemu.sh work as they do on a Linux host.
 
+Before starting a pool, boot one machine with it. This catches a bad
+image, a missing tool or a wrong GUEST_CMD before any job does.
+
+    testpilot check --boot github.env pools/linux.env
+
 Once a pool is running, its runners appear under the organization's
-Actions settings, and workflows reach them by label.
+Actions settings, and workflows reach them by label. Every runner is also
+labelled with its host and pool, to send a job to one machine or pool.
 
     runs-on: [self-hosted, linux, x64]
