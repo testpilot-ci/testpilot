@@ -1,0 +1,47 @@
+# Runs one job in a Hyper-V virtual machine booted from a differencing disk
+# on DISK, which is deleted afterwards. The guest is reached over SSH, like
+# the other virtual machine backends.
+# Settings are DISK, CPUS (4), MEMORY_MB (8192), SWITCH (Default Switch),
+# SECURE_BOOT (on), SSH_KEY, GUEST_USER (runner) and GUEST_CMD (start-runner).
+$ErrorActionPreference = 'Stop'
+function setting($name, $default) { $v = [Environment]::GetEnvironmentVariable($name); if ($v) { $v } else { $default } }
+
+$disk = setting DISK $null
+if (-not $disk) { throw 'set DISK to a .vhdx runner image' }
+$name = $env:RUNNER_NAME
+$key = setting SSH_KEY "$HOME\.ssh\testpilot"
+$user = setting GUEST_USER runner
+$guestCmd = setting GUEST_CMD start-runner
+$vhd = Join-Path $env:TEMP "$name.vhdx"
+
+# A runner stopped by force leaves its machine behind. Remove any that an
+# earlier run of this slot left, by the name it shares with this one.
+$slot = $name -replace '-[^-]+$', '-'
+Get-VM | Where-Object { $_.Name.StartsWith($slot) } | ForEach-Object {
+  Stop-VM $_ -TurnOff -Force; Remove-VM $_ -Force
+  Remove-Item (Join-Path $env:TEMP "$($_.Name).vhdx") -ErrorAction SilentlyContinue
+}
+
+try {
+  New-VHD -Path $vhd -ParentPath $disk -Differencing | Out-Null
+  New-VM -Name $name -Generation 2 -VHDPath $vhd -SwitchName (setting SWITCH 'Default Switch') -MemoryStartupBytes ([int64](setting MEMORY_MB 8192) * 1MB) | Out-Null
+  Set-VM -Name $name -ProcessorCount (setting CPUS 4) -AutomaticCheckpointsEnabled $false
+  if ((setting SECURE_BOOT on) -eq 'off') { Set-VMFirmware -VMName $name -EnableSecureBoot Off }
+  Start-VM -Name $name
+
+  # Wait up to five minutes for an address and for sshd, then run one job.
+  # The runner configuration goes over standard input.
+  $ssh = '-i', $key, '-o', 'IdentitiesOnly=yes', '-o', 'StrictHostKeyChecking=no', '-o', 'UserKnownHostsFile=NUL',
+         '-o', 'LogLevel=ERROR', '-o', 'ConnectTimeout=5', '-o', 'ServerAliveInterval=30', '-o', 'BatchMode=yes'
+  foreach ($i in 1..100) {
+    $ip = (Get-VMNetworkAdapter -VMName $name).IPAddresses | Where-Object { $_ -match '^\d+\.\d+\.\d+\.\d+$' } | Select-Object -First 1
+    if ($ip) { ssh @ssh "$user@$ip" exit 0 2>$null; if ($LASTEXITCODE -eq 0) { break } }
+    Start-Sleep 3
+  }
+  $env:RUNNER_JIT | ssh @ssh "$user@$ip" $guestCmd
+  exit $LASTEXITCODE
+} finally {
+  Stop-VM -Name $name -TurnOff -Force -ErrorAction SilentlyContinue
+  Remove-VM -Name $name -Force -ErrorAction SilentlyContinue
+  Remove-Item $vhd -ErrorAction SilentlyContinue
+}
