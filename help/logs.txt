@@ -21,4 +21,4 @@ and total_ms, whether the runner expired while idle, and any error.
 
 The job fields come from a hook in the runner image that runs as a job
 starts. The job then runs on the same machine, so treat those fields as a
-helpful note rather than proof. Everything else comes from testpilot.
+helpful note rather than proof. Everything else comes from Testpilot.

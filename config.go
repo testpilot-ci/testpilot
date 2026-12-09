@@ -32,7 +32,7 @@ type config struct {
 
 type setting struct{ key, def, about string }
 
-// settings lists every variable testpilot reads. A setting without a default
+// settings lists every variable Testpilot reads. A setting without a default
 // must be given.
 var settings = []setting{
 	{"GITHUB_TARGET", "", "organization, or owner/repo for a personal account"},

@@ -7,10 +7,10 @@ throws the machine away. Testpilot starts it with three variables set.
 
 Every other variable in the pool's environment is passed along, so the
 pool file can carry settings for its backend. When the backend exits the
-runner is done. If it runs past JOB_TIMEOUT, or testpilot is stopped, its
+runner is done. If it runs past JOB_TIMEOUT, or Testpilot is stopped, its
 process group gets SIGTERM and, two minutes later, SIGKILL.
 
-Three backends come with testpilot.
+Three backends come with Testpilot.
 
     docker.sh   Linux containers on a Linux host. They start in seconds
                 and many fit on one machine.

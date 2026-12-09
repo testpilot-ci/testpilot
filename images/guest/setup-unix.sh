@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Prepares a Linux or macOS guest to be a runner image. Copy this folder into
 # the guest and run it there as the user the runner should run as, giving it
-# the testpilot public key.
+# the Testpilot public key.
 #
 #   scp -r images/guest USER@VM:testpilot-guest
 #   ssh USER@VM testpilot-guest/setup-unix.sh "$(cat vm_key.pub)"

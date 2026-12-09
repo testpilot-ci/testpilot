@@ -8,7 +8,7 @@ thrown away when the job is done.
     testpilot runs [n]     show the last n runs, 20 by default
     testpilot help topic   read about a topic
 
-A pool is one testpilot process. It reads its settings from environment
+A pool is one Testpilot process. It reads its settings from environment
 variables, usually two files loaded together, github.env for the host and
 one file for the pool.
 
@@ -21,5 +21,5 @@ The topics are
     backends   how a pool boots machines, and how to write your own
     images     build Linux, Windows and macOS runner images
     logs       what the run log keeps and how to search it
-    security   what testpilot guards against
+    security   what Testpilot guards against
     config     the settings, same as testpilot config

@@ -90,7 +90,7 @@ func backend(ctx context.Context, cfg config, name, jit string, slot int, onLine
 	}
 	defer pr.Close()
 
-	// The App's credentials stay with testpilot.
+	// The App's credentials stay with Testpilot.
 	env := slices.DeleteFunc(os.Environ(), func(kv string) bool { return strings.HasPrefix(kv, "GITHUB_") })
 
 	cmd := exec.CommandContext(ctx, cfg.Run)

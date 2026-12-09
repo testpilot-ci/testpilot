@@ -1,7 +1,7 @@
 <h1>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="brand/testpilot-helmet-right-white.svg">
-    <img src="brand/testpilot-helmet-right-black.svg" alt="testpilot" height="56">
+    <img src="brand/testpilot-helmet-right-black.svg" alt="Testpilot" height="56">
   </picture>
 </h1>
 

@@ -1,7 +1,7 @@
 Each runner takes one job on a machine made for it, and the machine is
 destroyed afterwards. Nothing a job leaves behind reaches the next job.
 
-The GitHub App's key stays with testpilot and is removed from the
+The GitHub App's key stays with Testpilot and is removed from the
 backend's environment. A job sees only its own runner configuration,
 which GitHub accepts once. Give each host its own key, and delete the key
 on GitHub if the host is ever lost.

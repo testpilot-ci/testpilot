@@ -4,7 +4,7 @@ Linux containers are built from images/linux/Dockerfile.
     docker network create -o com.docker.network.bridge.name=tp0 testpilot
 
 A virtual machine image is a disk with sshd running, a user who accepts
-the testpilot SSH key, the GitHub runner, and the start-runner script from
+the Testpilot SSH key, the GitHub runner, and the start-runner script from
 images/guest. Every job boots a copy-on-write clone of the disk, so the
 image itself never changes. Make the key once per host.
 

@@ -2,7 +2,7 @@
 # /etc/testpilot/github.env and /etc/testpilot/pools/linux.env, and keeps run
 # logs in /var/lib/testpilot/logs.
 [Unit]
-Description=testpilot runner pool %i
+Description=Testpilot runner pool %i
 After=network-online.target docker.service
 Wants=network-online.target
 

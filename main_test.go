@@ -17,7 +17,7 @@ import (
 	"time"
 )
 
-// fakeGitHub answers the few API calls testpilot makes.
+// fakeGitHub answers the few API calls Testpilot makes.
 type fakeGitHub struct {
 	mu      sync.Mutex
 	tokens  int

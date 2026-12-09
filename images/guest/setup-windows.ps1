@@ -1,5 +1,5 @@
 # Prepares a Windows guest to be a runner image. Copy this folder into the
-# guest and run it from an elevated PowerShell, giving it the testpilot
+# guest and run it from an elevated PowerShell, giving it the Testpilot
 # public key.
 #
 #   powershell -ExecutionPolicy Bypass -File setup-windows.ps1 -PublicKey "ssh-ed25519 AAAA..."
