@@ -35,7 +35,9 @@ try {
          '-o', 'LogLevel=ERROR', '-o', 'ConnectTimeout=5', '-o', 'ServerAliveInterval=30', '-o', 'BatchMode=yes'
   foreach ($i in 1..100) {
     $ip = (Get-VMNetworkAdapter -VMName $name).IPAddresses | Where-Object { $_ -match '^\d+\.\d+\.\d+\.\d+$' } | Select-Object -First 1
-    if ($ip) { ssh @ssh "$user@$ip" exit 0 2>$null; if ($LASTEXITCODE -eq 0) { break } }
+    # Windows PowerShell stops on any line ssh prints to stderr while the
+    # guest is still booting, unless told to carry on.
+    if ($ip) { & { $ErrorActionPreference = 'Continue'; ssh @ssh "$user@$ip" exit 0 2>$null }; if ($LASTEXITCODE -eq 0) { break } }
     Start-Sleep 3
   }
   $env:RUNNER_JIT | ssh @ssh "$user@$ip" $guestCmd

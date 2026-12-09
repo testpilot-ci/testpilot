@@ -1,0 +1,112 @@
+name: hyperv
+on:
+  push:
+    branches: [main]
+    paths: [backends/hyperv.ps1, .github/workflows/hyperv.yml]
+  pull_request:
+    paths: [backends/hyperv.ps1, .github/workflows/hyperv.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  job:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - name: Make a key
+        shell: bash
+        run: mkdir /c/hv && ssh-keygen -q -t ed25519 -N '' -f /c/hv/key
+      - name: Make an Ubuntu guest
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = 'C:\hv'
+          icacls "$dir\key" /inheritance:r /grant:r "$($env:USERNAME):F" | Out-Null
+
+          # A switch of its own, with NAT to the internet. The guest has a
+          # fixed address on it, since there is no DHCP server.
+          New-VMSwitch -Name testpilot -SwitchType Internal | Out-Null
+          $nic = (Get-NetAdapter | Where-Object Name -like '*testpilot*').ifIndex
+          New-NetIPAddress -IPAddress 192.168.77.1 -PrefixLength 24 -InterfaceIndex $nic | Out-Null
+          New-NetNat -Name testpilot -InternalIPInterfaceAddressPrefix 192.168.77.0/24 | Out-Null
+
+          choco install qemu -y --no-progress | Out-Null
+          Invoke-WebRequest https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.img -OutFile "$dir\noble.img"
+          & 'C:\Program Files\qemu\qemu-img.exe' convert -O vhdx -o subformat=dynamic "$dir\noble.img" "$dir\base.vhdx"
+          fsutil sparse setflag "$dir\base.vhdx" 0 | Out-Null
+
+          # cloud-init reads its settings from a disk labelled CIDATA. It adds
+          # the runner user, the Hyper-V daemons that report the guest's
+          # address, and a network setup that suits any new machine.
+          $key = (Get-Content "$dir\key.pub").Trim()
+          $userData = @"
+          #cloud-config
+          users:
+            - name: runner
+              sudo: ALL=(ALL) NOPASSWD:ALL
+              shell: /bin/bash
+              ssh_authorized_keys: ['$key']
+          write_files:
+            - path: /etc/netplan/99-testpilot.yaml
+              permissions: '0600'
+              content: |
+                network:
+                  version: 2
+                  ethernets:
+                    nic:
+                      match: {name: "e*"}
+                      addresses: [192.168.77.10/24]
+                      routes: [{to: default, via: 192.168.77.1}]
+                      nameservers: {addresses: [1.1.1.1, 8.8.8.8]}
+          runcmd:
+            - rm -f /etc/netplan/50-cloud-init.yaml
+            - netplan apply
+            - apt-get update
+            - DEBIAN_FRONTEND=noninteractive apt-get install -y linux-cloud-tools-common linux-cloud-tools-`$(uname -r)
+            - touch /etc/cloud/cloud-init.disabled
+          power_state: {mode: poweroff}
+          "@ -replace '(?m)^          ', ''
+          $seed = "$dir\seed.vhdx"
+          New-VHD -Path $seed -SizeBytes 64MB -Dynamic | Out-Null
+          $vol = Mount-VHD -Path $seed -Passthru | Initialize-Disk -PartitionStyle MBR -PassThru |
+            New-Partition -UseMaximumSize -AssignDriveLetter | Format-Volume -FileSystem FAT -NewFileSystemLabel CIDATA -Confirm:$false
+          [IO.File]::WriteAllText("$($vol.DriveLetter):\user-data", $userData.Replace("`r", ''))
+          [IO.File]::WriteAllText("$($vol.DriveLetter):\meta-data", "instance-id: testpilot-bake`n")
+          Dismount-VHD -Path $seed
+
+          New-VM -Name bake -Generation 2 -VHDPath "$dir\base.vhdx" -SwitchName testpilot -MemoryStartupBytes 2GB | Out-Null
+          Set-VM -Name bake -ProcessorCount 2
+          Set-VMFirmware -VMName bake -EnableSecureBoot Off
+          Add-VMHardDiskDrive -VMName bake -Path $seed
+          Start-VM -Name bake
+          $deadline = (Get-Date).AddMinutes(20)
+          while ((Get-VM bake).State -ne 'Off') {
+            if ((Get-Date) -gt $deadline) { throw 'the guest did not finish setting up' }
+            Start-Sleep 10
+          }
+          Remove-VM -Name bake -Force
+      - name: Run one job with hyperv.ps1
+        shell: powershell
+        env:
+          RUNNER_NAME: ci-hyperv-0-abc
+          RUNNER_SLOT: '0'
+          RUNNER_JIT: testpilot-jit-config
+          DISK: C:\hv\base.vhdx
+          SWITCH: testpilot
+          SECURE_BOOT: 'off'
+          CPUS: '2'
+          MEMORY_MB: '2048'
+          SSH_KEY: C:\hv\key
+          GUEST_USER: runner
+          GUEST_CMD: cat
+        run: |
+          # The guest echoes the runner config back, as Testpilot would run it.
+          $out = powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File backends\hyperv.ps1 2>&1 | Out-String
+          $code = $LASTEXITCODE
+          $out
+          if ($code -ne 0) { throw "hyperv.ps1 exited with $code" }
+          if ($out -notmatch 'testpilot-jit-config') { throw 'the guest did not get the runner config' }
+          if (Get-VM) { throw 'a machine was left behind' }
+          if (Test-Path "$env:TEMP\ci-hyperv-0-abc.vhdx") { throw 'a disk was left behind' }
+          'the job ran and was cleaned up'
