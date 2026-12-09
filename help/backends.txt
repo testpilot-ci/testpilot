@@ -1,12 +1,13 @@
 A backend is a program that boots one machine, runs one job on it, and
 throws the machine away. Testpilot starts it with three variables set.
 
-    RUNNER_NAME   a name unique to this runner
-    RUNNER_JIT    the single-use runner configuration from GitHub
-    RUNNER_SLOT   the slot number, counting from 0
+    TESTPILOT_NAME   a name unique to this runner
+    TESTPILOT_JIT    the single-use runner configuration from GitHub
+    TESTPILOT_SLOT   the slot number, counting from 0
 
-Every other variable in the pool's environment is passed along, so the
-pool file can carry settings for its backend. When the backend exits the
+Every variable in the settings files is passed along too, except the
+App's own GITHUB_ settings, so the pool file can carry settings for its
+backend. When the backend exits the
 runner is done. If it runs past JOB_TIMEOUT, or Testpilot is stopped, its
 process group gets SIGTERM and, two minutes later, SIGKILL. On Windows it
 is killed at once, with everything it started.

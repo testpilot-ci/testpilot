@@ -4,12 +4,12 @@
 set -euo pipefail
 : "${IMAGE:?set IMAGE to a runner image, such as testpilot/runner-linux}"
 
-trap 'docker rm -f "$RUNNER_NAME" >/dev/null 2>&1 || true' EXIT
+trap 'docker rm -f "$TESTPILOT_NAME" >/dev/null 2>&1 || true' EXIT
 trap 'exit 143' TERM INT
 
 # shellcheck disable=SC2086
-docker run --rm --name "$RUNNER_NAME" \
+docker run --rm --name "$TESTPILOT_NAME" \
   --network "${NETWORK:-testpilot}" \
   --init --cpus "${CPUS:-2}" --memory "${MEMORY:-4g}" --pids-limit 8192 \
-  -e RUNNER_JIT ${DOCKER_ARGS:-} "$IMAGE" &
+  -e TESTPILOT_JIT ${DOCKER_ARGS:-} "$IMAGE" &
 wait $!

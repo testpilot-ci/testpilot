@@ -8,7 +8,7 @@ function setting($name, $default) { $v = [Environment]::GetEnvironmentVariable($
 
 $disk = setting DISK $null
 if (-not $disk) { throw 'set DISK to a .vhdx runner image' }
-$name = $env:RUNNER_NAME
+$name = $env:TESTPILOT_NAME
 $key = setting SSH_KEY "$HOME\.ssh\testpilot"
 $user = setting GUEST_USER runner
 $guestCmd = setting GUEST_CMD start-runner
@@ -43,7 +43,7 @@ try {
     Start-Sleep 3
   }
   if (-not $up) { throw "$name did not answer over SSH within five minutes, at address '$ip'" }
-  $env:RUNNER_JIT | ssh @ssh "$user@$ip" $guestCmd
+  $env:TESTPILOT_JIT | ssh @ssh "$user@$ip" $guestCmd
   exit $LASTEXITCODE
 } finally {
   Stop-VM -Name $name -TurnOff -Force -ErrorAction SilentlyContinue

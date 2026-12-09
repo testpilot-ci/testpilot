@@ -6,7 +6,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 . "$here/lib.sh"
 : "${IMAGE:?set IMAGE to a tart image}"
 
-vm=$RUNNER_NAME
+vm=$TESTPILOT_NAME
 trap 'tart stop "$vm" >/dev/null 2>&1 || true; tart delete "$vm" >/dev/null 2>&1 || true' EXIT
 trap 'exit 143' TERM INT
 

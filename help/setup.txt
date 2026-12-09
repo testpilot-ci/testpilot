@@ -56,11 +56,11 @@ stop it from sleeping with sudo pmset -c sleep 0 disablesleep 1.
 
 A Windows PC
 
-Turn on Hyper-V, then put testpilot.exe, the backends folder and
-deploy\testpilot.ps1 in C:\testpilot, with github.env and a pools folder
-beside them. Start each pool at boot with Task Scheduler.
+Turn on Hyper-V, then put testpilot.exe and the backends folder in
+C:\testpilot, with github.env and a pools folder beside them. Start each
+pool at boot with Task Scheduler.
 
-    schtasks /create /tn testpilot-windows /sc onstart /ru SYSTEM /tr "powershell -ExecutionPolicy Bypass -File C:\testpilot\testpilot.ps1 windows-hyperv"
+    schtasks /create /tn testpilot-windows-hyperv /sc onstart /ru SYSTEM /tr "C:\testpilot\testpilot.exe run C:\testpilot\github.env C:\testpilot\pools\windows-hyperv.env"
 
 The Linux build also runs inside WSL2 on Windows 11, where docker.sh and
 qemu.sh work as they do on a Linux host.

@@ -7,11 +7,13 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -90,15 +92,17 @@ func TestOnce(t *testing.T) {
 	gh := newGitHub(t, fake)
 	out := filepath.Join(t.TempDir(), "out")
 	t.Setenv("GITHUB_APP_KEY", "/secret.pem")
+	t.Setenv("GITHUB_TOKEN", "kept")
 	cfg := testConfig(script(t,
-		`echo "$RUNNER_NAME $RUNNER_SLOT $RUNNER_JIT ${GITHUB_APP_KEY:-hidden}" > `+out,
-		`$k = if ($env:GITHUB_APP_KEY) { $env:GITHUB_APP_KEY } else { 'hidden' }; "$env:RUNNER_NAME $env:RUNNER_SLOT $env:RUNNER_JIT $k" | Set-Content -Encoding ascii '`+out+`'`))
+		`echo "$TESTPILOT_NAME $TESTPILOT_SLOT $TESTPILOT_JIT ${GITHUB_APP_KEY:-hidden} $GITHUB_TOKEN $IMAGE" > `+out,
+		`$k = if ($env:GITHUB_APP_KEY) { $env:GITHUB_APP_KEY } else { 'hidden' }; "$env:TESTPILOT_NAME $env:TESTPILOT_SLOT $env:TESTPILOT_JIT $k $env:GITHUB_TOKEN $env:IMAGE" | Set-Content -Encoding ascii '`+out+`'`))
+	cfg.Env = []string{"IMAGE=runner-linux"}
 
 	if err := once(t.Context(), cfg, gh, "srv-a-linux-3-abc", 3); err != nil {
 		t.Fatal(err)
 	}
 	got, _ := os.ReadFile(out)
-	if want := "srv-a-linux-3-abc 3 JIT-srv-a-linux-3-abc hidden"; strings.TrimSpace(string(got)) != want {
+	if want := "srv-a-linux-3-abc 3 JIT-srv-a-linux-3-abc hidden kept runner-linux"; strings.TrimSpace(string(got)) != want {
 		t.Errorf("backend saw %q, want %q", got, want)
 	}
 	if len(fake.deleted) != 1 {
@@ -241,12 +245,7 @@ func TestParseDuration(t *testing.T) {
 }
 
 func TestLoadReportsEveryProblem(t *testing.T) {
-	for _, s := range settings {
-		t.Setenv(s.key, "")
-	}
-	t.Setenv("SIZE", "0")
-	t.Setenv("LOG_DIR", "off")
-	_, _, err := load()
+	_, _, err := load(map[string]string{"SIZE": "0", "LOG_DIR": "off"})
 	for _, want := range []string{"POOL is not set", "RUN is not set", "GITHUB_APP_KEY is not set", "SIZE must be at least 1"} {
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("error %v lacks %q", err, want)
@@ -273,11 +272,9 @@ func TestLabelsIncludeSelfHosted(t *testing.T) {
 	key := filepath.Join(t.TempDir(), "app.pem")
 	k, _ := rsa.GenerateKey(rand.Reader, 2048)
 	os.WriteFile(key, pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(k)}), 0o600)
-	for k, v := range map[string]string{
+	vars := map[string]string{
 		"GITHUB_TARGET": "acme", "GITHUB_APP_ID": "1", "GITHUB_INSTALLATION_ID": "2", "GITHUB_APP_KEY": key,
-		"POOL": "linux", "RUN": script(t, "true", "exit 0"), "LOG_DIR": "off",
-	} {
-		t.Setenv(k, v)
+		"POOL": "linux", "RUN": script(t, "true", "exit 0"), "LOG_DIR": "off", "IMAGE": "runner-linux",
 	}
 	for in, want := range map[string]string{
 		"linux,x64":             "self-hosted linux x64",
@@ -285,13 +282,38 @@ func TestLabelsIncludeSelfHosted(t *testing.T) {
 		"linux self-hosted":     "linux self-hosted",
 		"Self-Hosted,linux":     "Self-Hosted linux",
 	} {
-		t.Setenv("LABELS", in)
-		cfg, _, err := load()
+		vars["LABELS"] = in
+		cfg, _, err := load(vars)
 		if err != nil {
 			t.Fatal(err)
+		}
+		if slices.ContainsFunc(cfg.Env, func(kv string) bool { return strings.HasPrefix(kv, "GITHUB_APP_KEY=") }) {
+			t.Error("the App's key would reach the backend")
+		}
+		if !slices.Contains(cfg.Env, "IMAGE=runner-linux") {
+			t.Errorf("backend environment %v lacks IMAGE", cfg.Env)
 		}
 		if got := strings.Join(cfg.Labels, " "); got != want {
 			t.Errorf("LABELS=%q gave %q, want %q", in, got, want)
 		}
+	}
+}
+
+func TestReadFiles(t *testing.T) {
+	dir := t.TempDir()
+	host, pool := filepath.Join(dir, "github.env"), filepath.Join(dir, "linux.env")
+	os.WriteFile(host, []byte("# host\nGITHUB_TARGET=acme\nSIZE=1\n"), 0o600)
+	os.WriteFile(pool, []byte("export SIZE=3\n\nLABELS=\"linux, x64\"\nIMAGE='a b'\n"), 0o600)
+	vars, err := readFiles([]string{host, pool})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"GITHUB_TARGET": "acme", "SIZE": "3", "LABELS": "linux, x64", "IMAGE": "a b"}
+	if !maps.Equal(vars, want) {
+		t.Errorf("read %v, want %v", vars, want)
+	}
+	os.WriteFile(pool, []byte("SIZE 3\n"), 0o600)
+	if _, err := readFiles([]string{pool}); err == nil || !strings.Contains(err.Error(), "linux.env:1") {
+		t.Errorf("a bad line gave %v", err)
 	}
 }

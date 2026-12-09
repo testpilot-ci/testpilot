@@ -89,10 +89,11 @@ func backend(ctx context.Context, cfg config, name, jit string, slot int, onLine
 	defer pr.Close()
 
 	// The App's credentials stay with Testpilot.
-	env := slices.DeleteFunc(os.Environ(), func(kv string) bool { return strings.HasPrefix(kv, "GITHUB_") })
+	env := slices.DeleteFunc(os.Environ(), func(kv string) bool { k, _, _ := strings.Cut(kv, "="); return appSetting(k) })
+	env = append(env, cfg.Env...)
 
 	cmd := command(ctx, cfg.Run)
-	cmd.Env = append(env, "RUNNER_NAME="+name, "RUNNER_JIT="+jit, "RUNNER_SLOT="+strconv.Itoa(slot))
+	cmd.Env = append(env, "TESTPILOT_NAME="+name, "TESTPILOT_JIT="+jit, "TESTPILOT_SLOT="+strconv.Itoa(slot))
 	cmd.Stdout, cmd.Stderr = pw, pw
 	ownGroup(cmd)
 	cmd.WaitDelay = 2 * time.Minute

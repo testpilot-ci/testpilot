@@ -16,12 +16,13 @@ jobs:
       - uses: actions/checkout@v5
 
       # Building the guest takes a quarter of an hour, so it is built once
-      # and kept until its recipe changes.
+      # and kept until its recipe changes. Raise the number after changing
+      # the steps that build it.
       - id: guest
         uses: actions/cache/restore@v4
         with:
           path: C:\hv
-          key: hyperv-guest-${{ hashFiles('.github/workflows/hyperv.yml', '.github/hyperv-user-data.yaml') }}
+          key: hyperv-guest-1-${{ hashFiles('.github/hyperv-user-data.yaml') }}
 
       - name: Make a switch
         shell: powershell
@@ -93,9 +94,9 @@ jobs:
       - name: Run one job with hyperv.ps1
         shell: powershell
         env:
-          RUNNER_NAME: ci-hyperv-0-abc
-          RUNNER_SLOT: '0'
-          RUNNER_JIT: testpilot-jit-config
+          TESTPILOT_NAME: ci-hyperv-0-abc
+          TESTPILOT_SLOT: '0'
+          TESTPILOT_JIT: testpilot-jit-config
           DISK: C:\hv\base.vhdx
           SWITCH: testpilot
           SECURE_BOOT: 'off'
