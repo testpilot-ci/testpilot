@@ -19,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"text/tabwriter"
 	"time"
@@ -97,8 +98,12 @@ func runPool(files []string) error {
 	return nil
 }
 
-func check(files []string) error {
-	cfg, gh, err := settingsFor("check", files)
+func check(args []string) error {
+	boot := len(args) > 0 && args[0] == "--boot"
+	if boot {
+		args = args[1:]
+	}
+	cfg, gh, err := settingsFor("check", args)
 	if err != nil {
 		return err
 	}
@@ -114,6 +119,38 @@ func check(files []string) error {
 	if dir, err := filepath.Abs(cfg.LogDir); err == nil && cfg.LogDir != "" {
 		fmt.Printf("Run logs go to %s.\n", dir)
 	}
+	if boot {
+		return bootOne(cfg, gh)
+	}
+	return nil
+}
+
+// bootOne boots one machine and waits for its runner to connect to GitHub.
+// The runner carries only a label no workflow asks for, so it never takes a
+// job, and it uses the slot after the pool's last, so it can run beside the
+// pool.
+func bootOne(cfg config, gh *GitHub) error {
+	fmt.Println("\nBooting one machine to see its runner connect. This can take a few minutes.")
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+	defer cancel()
+	name := fmt.Sprintf("%s-%s-%d-check", cfg.Host, cfg.Pool, cfg.Size)
+	id, jit, err := gh.JITConfig(ctx, name, []string{"self-hosted", "testpilot-check"})
+	if err != nil {
+		return err
+	}
+	defer gh.DeleteRunner(context.WithoutCancel(ctx), id)
+
+	var ready atomic.Bool
+	err = backend(ctx, cfg, name, jit, cfg.Size, func(s string) {
+		if strings.Contains(s, "Listening for Jobs") {
+			ready.Store(true)
+			cancel()
+		}
+	})
+	if !ready.Load() {
+		return fmt.Errorf("the runner never connected to GitHub. Its output is above.\n%v", err)
+	}
+	fmt.Println("A machine booted, its runner connected to GitHub, and both are gone again.")
 	return nil
 }
 
