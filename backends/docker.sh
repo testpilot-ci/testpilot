@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Runs one job in a throwaway Linux container.
+# Settings are IMAGE, CPUS (2), MEMORY (4g), NETWORK (testpilot) and DOCKER_ARGS.
+set -euo pipefail
+: "${IMAGE:?set IMAGE to a runner image, such as testpilot/runner-linux}"
+
+trap 'docker rm -f "$RUNNER_NAME" >/dev/null 2>&1 || true' EXIT
+trap 'exit 143' TERM INT
+
+# shellcheck disable=SC2086
+docker run --rm --name "$RUNNER_NAME" \
+  --network "${NETWORK:-testpilot}" \
+  --init --cpus "${CPUS:-2}" --memory "${MEMORY:-4g}" --pids-limit 8192 \
+  -e RUNNER_JIT ${DOCKER_ARGS:-} "$IMAGE" &
+wait $!
