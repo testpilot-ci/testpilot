@@ -17,6 +17,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -181,7 +182,7 @@ func loadKey(path string) (*rsa.PrivateKey, error) {
 	if path == "" {
 		return nil, errors.New("not set")
 	}
-	if fi, err := os.Stat(path); err == nil && fi.Mode().Perm()&0o077 != 0 {
+	if fi, err := os.Stat(path); err == nil && runtime.GOOS != "windows" && fi.Mode().Perm()&0o077 != 0 {
 		slog.Warn("other users can read the private key, chmod it to 600", "path", path)
 	}
 	data, err := os.ReadFile(path)

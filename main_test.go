@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -67,9 +68,14 @@ func newGitHub(t *testing.T, fake *fakeGitHub) *GitHub {
 	return &GitHub{API: srv.URL, Target: "acme", AppID: "1", InstallID: "42", GroupID: 1, Key: key, HTTP: srv.Client()}
 }
 
-func script(t *testing.T, body string) string {
-	path := filepath.Join(t.TempDir(), "backend.sh")
-	if err := os.WriteFile(path, []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
+// script writes a backend, in shell or, on Windows, in PowerShell.
+func script(t *testing.T, sh, ps1 string) string {
+	name, body := "backend.sh", "#!/bin/sh\n"+sh+"\n"
+	if runtime.GOOS == "windows" {
+		name, body = "backend.ps1", ps1+"\n"
+	}
+	path := filepath.Join(t.TempDir(), name)
+	if err := os.WriteFile(path, []byte(body), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	return path
@@ -84,13 +90,15 @@ func TestOnce(t *testing.T) {
 	gh := newGitHub(t, fake)
 	out := filepath.Join(t.TempDir(), "out")
 	t.Setenv("GITHUB_APP_KEY", "/secret.pem")
-	cfg := testConfig(script(t, `echo "$RUNNER_NAME $RUNNER_SLOT $RUNNER_JIT ${GITHUB_APP_KEY:-hidden}" > `+out))
+	cfg := testConfig(script(t,
+		`echo "$RUNNER_NAME $RUNNER_SLOT $RUNNER_JIT ${GITHUB_APP_KEY:-hidden}" > `+out,
+		`$k = if ($env:GITHUB_APP_KEY) { $env:GITHUB_APP_KEY } else { 'hidden' }; "$env:RUNNER_NAME $env:RUNNER_SLOT $env:RUNNER_JIT $k" | Set-Content -Encoding ascii '`+out+`'`))
 
 	if err := once(t.Context(), cfg, gh, "srv-a-linux-3-abc", 3); err != nil {
 		t.Fatal(err)
 	}
 	got, _ := os.ReadFile(out)
-	if want := "srv-a-linux-3-abc 3 JIT-srv-a-linux-3-abc hidden\n"; string(got) != want {
+	if want := "srv-a-linux-3-abc 3 JIT-srv-a-linux-3-abc hidden"; strings.TrimSpace(string(got)) != want {
 		t.Errorf("backend saw %q, want %q", got, want)
 	}
 	if len(fake.deleted) != 1 {
@@ -104,7 +112,7 @@ func TestOnce(t *testing.T) {
 }
 
 func TestTimeoutStopsBackend(t *testing.T) {
-	cfg := testConfig(script(t, "sleep 60"))
+	cfg := testConfig(script(t, "sleep 60", "Start-Sleep 60"))
 	cfg.Timeout = 200 * time.Millisecond
 	start := time.Now()
 	if err := backend(t.Context(), cfg, "x", "jit", 0, func(string) {}); err == nil {
@@ -117,7 +125,7 @@ func TestTimeoutStopsBackend(t *testing.T) {
 
 func TestIdleRunnerExpires(t *testing.T) {
 	gh := newGitHub(t, &fakeGitHub{})
-	cfg := testConfig(script(t, "sleep 60"))
+	cfg := testConfig(script(t, "sleep 60", "Start-Sleep 60"))
 	cfg.TTL = 300 * time.Millisecond
 	start := time.Now()
 	if err := once(t.Context(), cfg, gh, "idle", 0); err != nil {
@@ -130,7 +138,7 @@ func TestIdleRunnerExpires(t *testing.T) {
 
 func TestBusyRunnerIsNotExpired(t *testing.T) {
 	gh := newGitHub(t, &fakeGitHub{busy: true})
-	cfg := testConfig(script(t, "sleep 1"))
+	cfg := testConfig(script(t, "sleep 1", "Start-Sleep 1"))
 	cfg.TTL = 100 * time.Millisecond
 	start := time.Now()
 	once(t.Context(), cfg, gh, "busy", 0)
@@ -170,7 +178,9 @@ func TestRunRecord(t *testing.T) {
 
 func TestRunLog(t *testing.T) {
 	gh := newGitHub(t, &fakeGitHub{})
-	cfg := testConfig(script(t, `echo "Listening for Jobs"; echo "boot noise" >&2; echo "Job test completed with result: Succeeded"`))
+	cfg := testConfig(script(t,
+		`echo "Listening for Jobs"; echo "boot noise" >&2; echo "Job test completed with result: Succeeded"`,
+		`"Listening for Jobs"; [Console]::Error.WriteLine("boot noise"); "Job test completed with result: Succeeded"`))
 	cfg.LogDir = t.TempDir()
 
 	if err := once(t.Context(), cfg, gh, "srv-a-linux-0-abc", 0); err != nil {
@@ -195,7 +205,7 @@ func TestRunLog(t *testing.T) {
 	if strings.Contains(string(text), "JIT-") {
 		t.Error("the runner configuration leaked into the run log")
 	}
-	if fi, _ := os.Stat(path); fi.Mode().Perm() != 0o600 {
+	if fi, _ := os.Stat(path); runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600 {
 		t.Errorf("run log mode %v, want 0600", fi.Mode().Perm())
 	}
 }
@@ -265,7 +275,7 @@ func TestLabelsIncludeSelfHosted(t *testing.T) {
 	os.WriteFile(key, pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(k)}), 0o600)
 	for k, v := range map[string]string{
 		"GITHUB_TARGET": "acme", "GITHUB_APP_ID": "1", "GITHUB_INSTALLATION_ID": "2", "GITHUB_APP_KEY": key,
-		"POOL": "linux", "RUN": "/bin/true", "LOG_DIR": "off",
+		"POOL": "linux", "RUN": script(t, "true", "exit 0"), "LOG_DIR": "off",
 	} {
 		t.Setenv(k, v)
 	}

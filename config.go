@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -93,7 +92,7 @@ func load() (config, *GitHub, error) {
 		e.fail("JOB_TIMEOUT must be longer than zero")
 	}
 	if cfg.Run != "" {
-		if _, err := exec.LookPath(cfg.Run); err != nil {
+		if err := findBackend(cfg.Run); err != nil {
 			e.fail("RUN cannot be started (%v)", err)
 		}
 	}

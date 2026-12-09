@@ -8,12 +8,10 @@ import (
 	"io"
 	"log/slog"
 	"os"
-	"os/exec"
 	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
-	"syscall"
 	"time"
 )
 
@@ -93,11 +91,10 @@ func backend(ctx context.Context, cfg config, name, jit string, slot int, onLine
 	// The App's credentials stay with Testpilot.
 	env := slices.DeleteFunc(os.Environ(), func(kv string) bool { return strings.HasPrefix(kv, "GITHUB_") })
 
-	cmd := exec.CommandContext(ctx, cfg.Run)
+	cmd := command(ctx, cfg.Run)
 	cmd.Env = append(env, "RUNNER_NAME="+name, "RUNNER_JIT="+jit, "RUNNER_SLOT="+strconv.Itoa(slot))
 	cmd.Stdout, cmd.Stderr = pw, pw
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM) }
+	ownGroup(cmd)
 	cmd.WaitDelay = 2 * time.Minute
 
 	done := make(chan struct{})
@@ -106,16 +103,15 @@ func backend(ctx context.Context, cfg config, name, jit string, slot int, onLine
 		sc := bufio.NewScanner(pr)
 		sc.Buffer(nil, 1<<20)
 		for sc.Scan() {
-			onLine(sc.Text())
-			fmt.Printf("[%s] %s\n", name, sc.Bytes())
+			line := strings.TrimSuffix(sc.Text(), "\r")
+			onLine(line)
+			fmt.Printf("[%s] %s\n", name, line)
 		}
 		io.Copy(io.Discard, pr)
 	}()
 
 	err = cmd.Run()
-	if cmd.Process != nil {
-		syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-	}
+	killGroup(cmd)
 	pw.Close()
 	<-done
 	return err
