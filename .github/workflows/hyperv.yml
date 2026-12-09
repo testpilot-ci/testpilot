@@ -1,9 +1,10 @@
 name: hyperv
-# Booting a real guest is slow, so this runs weekly and by hand rather than
-# on every change.
 on:
-  schedule:
-    - cron: '0 5 * * 1'
+  push:
+    branches: [main]
+    paths: [backends/hyperv.ps1, .github/workflows/hyperv.yml, .github/hyperv-user-data.yaml]
+  pull_request:
+    paths: [backends/hyperv.ps1, .github/workflows/hyperv.yml, .github/hyperv-user-data.yaml]
   workflow_dispatch:
 permissions:
   contents: read
