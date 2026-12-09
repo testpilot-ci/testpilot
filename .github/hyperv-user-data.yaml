@@ -1,0 +1,31 @@
+#cloud-config
+# Turns an Ubuntu cloud image into a guest for the hyperv workflow. It adds
+# the runner user, the Hyper-V daemon that reports the guest's address, and
+# a fixed address on the test switch that suits any new machine. Then it
+# powers off.
+users:
+  - name: runner
+    sudo: ALL=(ALL) NOPASSWD:ALL
+    shell: /bin/bash
+    ssh_authorized_keys: ['PUBLIC_KEY']
+write_files:
+  - path: /etc/netplan/99-testpilot.yaml
+    permissions: '0600'
+    content: |
+      network:
+        version: 2
+        ethernets:
+          nic:
+            match: {name: "e*"}
+            addresses: [192.168.77.10/24]
+            routes: [{to: default, via: 192.168.77.1}]
+            nameservers: {addresses: [1.1.1.1, 8.8.8.8]}
+runcmd:
+  - rm -f /etc/netplan/50-cloud-init.yaml
+  - netplan apply
+  - apt-get update
+  - DEBIAN_FRONTEND=noninteractive apt-get install -y linux-cloud-tools-common "linux-cloud-tools-$(uname -r)"
+  - systemctl enable --now hv-kvp-daemon
+  - systemctl --no-pager status hv-kvp-daemon
+  - touch /etc/cloud/cloud-init.disabled
+power_state: {mode: poweroff}

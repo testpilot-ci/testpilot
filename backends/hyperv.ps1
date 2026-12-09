@@ -37,9 +37,12 @@ try {
     $ip = (Get-VMNetworkAdapter -VMName $name).IPAddresses | Where-Object { $_ -match '^\d+\.\d+\.\d+\.\d+$' } | Select-Object -First 1
     # Windows PowerShell stops on any line ssh prints to stderr while the
     # guest is still booting, unless told to carry on.
-    if ($ip) { & { $ErrorActionPreference = 'Continue'; ssh @ssh "$user@$ip" exit 0 2>$null }; if ($LASTEXITCODE -eq 0) { break } }
+    $up = $false
+    if ($ip) { & { $ErrorActionPreference = 'Continue'; ssh @ssh "$user@$ip" exit 0 2>$null }; $up = $LASTEXITCODE -eq 0 }
+    if ($up) { break }
     Start-Sleep 3
   }
+  if (-not $up) { throw "$name did not answer over SSH within five minutes, at address '$ip'" }
   $env:RUNNER_JIT | ssh @ssh "$user@$ip" $guestCmd
   exit $LASTEXITCODE
 } finally {
