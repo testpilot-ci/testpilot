@@ -24,7 +24,9 @@ import (
 	"time"
 )
 
-const version = "0.1.0"
+// version is set from the release tag at build time, with
+// go build -ldflags "-X main.version=0.1.0".
+var version = "dev"
 
 //go:embed help
 var helpFiles embed.FS
