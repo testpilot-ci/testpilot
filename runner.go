@@ -8,25 +8,34 @@ import (
 	"io"
 	"log/slog"
 	"os"
-	"os/exec"
 	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
-	"syscall"
 	"time"
 )
 
-// keepAlive keeps one slot filled with a runner until ctx is cancelled.
+// keepAlive keeps one slot filled with a runner until ctx is cancelled. The
+// pause after a failure doubles each time, up to ten minutes, so that a
+// broken image does not register runners with GitHub all day.
 func keepAlive(ctx context.Context, cfg config, gh *GitHub, slot int) {
+	failures := 0
 	for ctx.Err() == nil {
 		name := fmt.Sprintf("%s-%s-%d-%s", cfg.Host, cfg.Pool, slot, strings.ToLower(rand.Text()[:6]))
-		if err := once(ctx, cfg, gh, name, slot); err != nil && ctx.Err() == nil {
-			slog.Error("runner failed", "runner", name, "err", err, "retry_in", cfg.Retry)
-			select {
-			case <-ctx.Done():
-			case <-time.After(cfg.Retry):
-			}
+		err := once(ctx, cfg, gh, name, slot)
+		if err == nil || ctx.Err() != nil {
+			failures = 0
+			continue
+		}
+		failures++
+		pause := min(cfg.Retry<<min(failures-1, 10), max(cfg.Retry, 10*time.Minute))
+		slog.Error("runner failed", "runner", name, "err", err, "retry_in", pause)
+		if failures == 5 {
+			slog.Error("five runners in a row have failed. Check the backend and its image with testpilot check --boot.", "pool", cfg.Pool, "slot", slot)
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(pause):
 		}
 	}
 }
@@ -50,6 +59,7 @@ func once(ctx context.Context, cfg config, gh *GitHub, name string, slot int) er
 	// A runner that has waited longer than RUNNER_TTL is replaced. GitHub
 	// refuses to delete a runner that is running a job, so asking it first
 	// means a busy runner is never cut short.
+	parent := ctx
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
 	var expired atomic.Bool
@@ -67,10 +77,14 @@ func once(ctx context.Context, cfg config, gh *GitHub, name string, slot int) er
 	log := openRunLog(cfg.LogDir, r)
 	slog.Info("runner started", "runner", name)
 	err = backend(ctx, cfg, name, jit, slot, func(s string) { r.line(s); log.line(s) })
-	if expired.Load() {
+	stopped := parent.Err() != nil && !expired.Load()
+	if expired.Load() || stopped {
 		err = nil
 	}
 	rec := r.finish(err, expired.Load())
+	if stopped && rec.Result == "" {
+		rec.Result = "stopped"
+	}
 	log.close(&rec)
 	slog.Info("runner finished", "runner", name, "result", rec.Result, "repository", rec.Repository,
 		"job_ms", rec.JobMS, "total_ms", rec.TotalMS, "expired", rec.Expired, "err", rec.Error)
@@ -78,8 +92,8 @@ func once(ctx context.Context, cfg config, gh *GitHub, name string, slot int) er
 }
 
 // backend runs the backend script, passing each line it prints to onLine and
-// echoing it to standard output. The script gets its own process group, so a
-// timeout or shutdown stops everything it started, not just the script.
+// echoing it to standard output. A timeout or shutdown stops everything the
+// script started, not just the script.
 func backend(ctx context.Context, cfg config, name, jit string, slot int, onLine func(string)) error {
 	ctx, cancel := context.WithTimeout(ctx, cfg.Timeout)
 	defer cancel()
@@ -91,13 +105,13 @@ func backend(ctx context.Context, cfg config, name, jit string, slot int, onLine
 	defer pr.Close()
 
 	// The App's credentials stay with Testpilot.
-	env := slices.DeleteFunc(os.Environ(), func(kv string) bool { return strings.HasPrefix(kv, "GITHUB_") })
+	env := slices.DeleteFunc(os.Environ(), func(kv string) bool { k, _, _ := strings.Cut(kv, "="); return appSetting(k) })
+	env = append(env, cfg.Env...)
 
-	cmd := exec.CommandContext(ctx, cfg.Run)
-	cmd.Env = append(env, "RUNNER_NAME="+name, "RUNNER_JIT="+jit, "RUNNER_SLOT="+strconv.Itoa(slot))
+	cmd := command(ctx, cfg.Run)
+	cmd.Env = append(env, "TESTPILOT_NAME="+name, "TESTPILOT_JIT="+jit, "TESTPILOT_SLOT="+strconv.Itoa(slot))
 	cmd.Stdout, cmd.Stderr = pw, pw
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM) }
+	ownGroup(cmd)
 	cmd.WaitDelay = 2 * time.Minute
 
 	done := make(chan struct{})
@@ -106,16 +120,15 @@ func backend(ctx context.Context, cfg config, name, jit string, slot int, onLine
 		sc := bufio.NewScanner(pr)
 		sc.Buffer(nil, 1<<20)
 		for sc.Scan() {
-			onLine(sc.Text())
-			fmt.Printf("[%s] %s\n", name, sc.Bytes())
+			line := strings.TrimSuffix(sc.Text(), "\r")
+			onLine(line)
+			fmt.Printf("[%s] %s\n", name, line)
 		}
 		io.Copy(io.Discard, pr)
 	}()
 
 	err = cmd.Run()
-	if cmd.Process != nil {
-		syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-	}
+	killGroup(cmd)
 	pw.Close()
 	<-done
 	return err

@@ -1,24 +1,30 @@
 A backend is a program that boots one machine, runs one job on it, and
 throws the machine away. Testpilot starts it with three variables set.
 
-    RUNNER_NAME   a name unique to this runner
-    RUNNER_JIT    the single-use runner configuration from GitHub
-    RUNNER_SLOT   the slot number, counting from 0
+    TESTPILOT_NAME   a name unique to this runner
+    TESTPILOT_JIT    the single-use runner configuration from GitHub
+    TESTPILOT_SLOT   the slot number, counting from 0
 
-Every other variable in the pool's environment is passed along, so the
-pool file can carry settings for its backend. When the backend exits the
+Every variable in the settings files is passed along too, except the
+App's own GITHUB_ settings, so the pool file can carry settings for its
+backend. When the backend exits the
 runner is done. If it runs past JOB_TIMEOUT, or Testpilot is stopped, its
-process group gets SIGTERM and, two minutes later, SIGKILL.
+process group gets SIGTERM and, two minutes later, SIGKILL. On Windows it
+is killed at once, with everything it started.
 
-Three backends come with Testpilot.
+Four backends come with Testpilot.
 
     docker.sh   Linux containers on a Linux host. They start in seconds
                 and many fit on one machine.
-                IMAGE CPUS MEMORY NETWORK DOCKER_ARGS
+                IMAGE CPUS MEMORY FIRST_CPU NETWORK DOCKER_ARGS
 
     qemu.sh     virtual machines, with KVM on Linux or HVF on a Mac. Use
                 it for Windows, Linux, and Windows on ARM.
                 DISK CPUS MEMORY BASE_PORT DISK_IF QEMU_BIN QEMU_ARGS
+
+    hyperv.ps1  Windows and Linux virtual machines with Hyper-V on a
+                Windows PC.
+                DISK CPUS MEMORY_MB SWITCH SECURE_BOOT
 
     tart.sh     macOS and Linux virtual machines on Apple silicon. Apple
                 allows two macOS machines at a time on one Mac.
@@ -29,9 +35,17 @@ as GUEST_USER, and run GUEST_CMD with the runner configuration on its
 standard input. Pools that use qemu.sh on one host need different values
 of BASE_PORT.
 
+docker.sh gives each slot CPUS cores of its own, so that tools which count
+cores with nproc start the right number of jobs. Pools that use docker.sh
+on one host need different values of FIRST_CPU.
+
+A backend may print a line such as ::testpilot:: IMAGE_ID=sha256:... to
+name the build of its image in the run log. docker.sh does. For a disk
+image, Testpilot records when the file was last written.
+
 To move a pool to another operating system, change RUN and IMAGE or DISK
 in its file and restart it. To use another hypervisor, write a new
-script. The ones above are about twenty lines each.
+script. The ones above are under fifty lines each.
 
 GitHub publishes its runner for Linux, Windows and macOS only. FreeBSD
 and other systems can run as virtual machines inside a Linux job, or

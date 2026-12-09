@@ -9,7 +9,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 . "$here/lib.sh"
 : "${DISK:?set DISK to a base qcow2 image}"
 
-port=$(( ${BASE_PORT:-2200} + RUNNER_SLOT ))
+port=$(( ${BASE_PORT:-2200} + TESTPILOT_SLOT ))
 work=$(mktemp -d "${TMPDIR:-/tmp}/testpilot-qemu.XXXXXX")
 qpid=
 trap '[ -n "$qpid" ] && kill "$qpid" 2>/dev/null; wait 2>/dev/null; rm -rf "$work"' EXIT

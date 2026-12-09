@@ -6,7 +6,9 @@ permissions:
   contents: read
 jobs:
   agreed:
-    if: ${{ !contains(fromJSON('["OWNER","MEMBER"]'), github.event.pull_request.author_association) }}
+    # Branches in this repository come from people with write access. Pull
+    # requests from forks are the ones that need the agreement.
+    if: github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
     steps:
       - name: Check the pull request agrees to the CLA

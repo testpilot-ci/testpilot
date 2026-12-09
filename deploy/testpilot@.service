@@ -9,12 +9,10 @@ Wants=network-online.target
 [Service]
 User=testpilot
 Group=testpilot
-EnvironmentFile=/etc/testpilot/github.env
-EnvironmentFile=/etc/testpilot/pools/%i.env
 WorkingDirectory=/var/lib/testpilot
 Environment=TMPDIR=/var/lib/testpilot/tmp
 ExecStartPre=+/usr/bin/install -d -o testpilot -g testpilot /var/lib/testpilot/tmp
-ExecStart=/usr/local/bin/testpilot run
+ExecStart=/usr/local/bin/testpilot run /etc/testpilot/github.env /etc/testpilot/pools/%i.env
 Restart=always
 RestartSec=10
 KillMode=mixed

@@ -17,6 +17,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -75,8 +76,8 @@ func (g *GitHub) DeleteRunner(ctx context.Context, id int64) error {
 	return err
 }
 
-// CountRunners returns how many runners are registered. Testpilot check uses
-// it to prove the App can see them.
+// CountRunners returns how many runners are registered. testpilot check
+// uses it to prove the App can see them.
 func (g *GitHub) CountRunners(ctx context.Context) (int, error) {
 	var out struct {
 		Total int `json:"total_count"`
@@ -181,7 +182,7 @@ func loadKey(path string) (*rsa.PrivateKey, error) {
 	if path == "" {
 		return nil, errors.New("not set")
 	}
-	if fi, err := os.Stat(path); err == nil && fi.Mode().Perm()&0o077 != 0 {
+	if fi, err := os.Stat(path); err == nil && runtime.GOOS != "windows" && fi.Mode().Perm()&0o077 != 0 {
 		slog.Warn("other users can read the private key, chmod it to 600", "path", path)
 	}
 	data, err := os.ReadFile(path)

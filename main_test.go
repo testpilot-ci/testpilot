@@ -7,10 +7,13 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -67,9 +70,14 @@ func newGitHub(t *testing.T, fake *fakeGitHub) *GitHub {
 	return &GitHub{API: srv.URL, Target: "acme", AppID: "1", InstallID: "42", GroupID: 1, Key: key, HTTP: srv.Client()}
 }
 
-func script(t *testing.T, body string) string {
-	path := filepath.Join(t.TempDir(), "backend.sh")
-	if err := os.WriteFile(path, []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
+// script writes a backend, in shell or, on Windows, in PowerShell.
+func script(t *testing.T, sh, ps1 string) string {
+	name, body := "backend.sh", "#!/bin/sh\n"+sh+"\n"
+	if runtime.GOOS == "windows" {
+		name, body = "backend.ps1", ps1+"\n"
+	}
+	path := filepath.Join(t.TempDir(), name)
+	if err := os.WriteFile(path, []byte(body), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	return path
@@ -84,13 +92,17 @@ func TestOnce(t *testing.T) {
 	gh := newGitHub(t, fake)
 	out := filepath.Join(t.TempDir(), "out")
 	t.Setenv("GITHUB_APP_KEY", "/secret.pem")
-	cfg := testConfig(script(t, `echo "$RUNNER_NAME $RUNNER_SLOT $RUNNER_JIT ${GITHUB_APP_KEY:-hidden}" > `+out))
+	t.Setenv("GITHUB_TOKEN", "kept")
+	cfg := testConfig(script(t,
+		`echo "$TESTPILOT_NAME $TESTPILOT_SLOT $TESTPILOT_JIT ${GITHUB_APP_KEY:-hidden} $GITHUB_TOKEN $IMAGE" > `+out,
+		`$k = if ($env:GITHUB_APP_KEY) { $env:GITHUB_APP_KEY } else { 'hidden' }; "$env:TESTPILOT_NAME $env:TESTPILOT_SLOT $env:TESTPILOT_JIT $k $env:GITHUB_TOKEN $env:IMAGE" | Set-Content -Encoding ascii '`+out+`'`))
+	cfg.Env = []string{"IMAGE=runner-linux"}
 
 	if err := once(t.Context(), cfg, gh, "srv-a-linux-3-abc", 3); err != nil {
 		t.Fatal(err)
 	}
 	got, _ := os.ReadFile(out)
-	if want := "srv-a-linux-3-abc 3 JIT-srv-a-linux-3-abc hidden\n"; string(got) != want {
+	if want := "srv-a-linux-3-abc 3 JIT-srv-a-linux-3-abc hidden kept runner-linux"; strings.TrimSpace(string(got)) != want {
 		t.Errorf("backend saw %q, want %q", got, want)
 	}
 	if len(fake.deleted) != 1 {
@@ -104,7 +116,7 @@ func TestOnce(t *testing.T) {
 }
 
 func TestTimeoutStopsBackend(t *testing.T) {
-	cfg := testConfig(script(t, "sleep 60"))
+	cfg := testConfig(script(t, "sleep 60", "Start-Sleep 60"))
 	cfg.Timeout = 200 * time.Millisecond
 	start := time.Now()
 	if err := backend(t.Context(), cfg, "x", "jit", 0, func(string) {}); err == nil {
@@ -117,7 +129,7 @@ func TestTimeoutStopsBackend(t *testing.T) {
 
 func TestIdleRunnerExpires(t *testing.T) {
 	gh := newGitHub(t, &fakeGitHub{})
-	cfg := testConfig(script(t, "sleep 60"))
+	cfg := testConfig(script(t, "sleep 60", "Start-Sleep 60"))
 	cfg.TTL = 300 * time.Millisecond
 	start := time.Now()
 	if err := once(t.Context(), cfg, gh, "idle", 0); err != nil {
@@ -130,7 +142,7 @@ func TestIdleRunnerExpires(t *testing.T) {
 
 func TestBusyRunnerIsNotExpired(t *testing.T) {
 	gh := newGitHub(t, &fakeGitHub{busy: true})
-	cfg := testConfig(script(t, "sleep 1"))
+	cfg := testConfig(script(t, "sleep 1", "Start-Sleep 1"))
 	cfg.TTL = 100 * time.Millisecond
 	start := time.Now()
 	once(t.Context(), cfg, gh, "busy", 0)
@@ -170,7 +182,9 @@ func TestRunRecord(t *testing.T) {
 
 func TestRunLog(t *testing.T) {
 	gh := newGitHub(t, &fakeGitHub{})
-	cfg := testConfig(script(t, `echo "Listening for Jobs"; echo "boot noise" >&2; echo "Job test completed with result: Succeeded"`))
+	cfg := testConfig(script(t,
+		`echo "Listening for Jobs"; echo "boot noise" >&2; echo "Job test completed with result: Succeeded"`,
+		`"Listening for Jobs"; [Console]::Error.WriteLine("boot noise"); "Job test completed with result: Succeeded"`))
 	cfg.LogDir = t.TempDir()
 
 	if err := once(t.Context(), cfg, gh, "srv-a-linux-0-abc", 0); err != nil {
@@ -195,7 +209,7 @@ func TestRunLog(t *testing.T) {
 	if strings.Contains(string(text), "JIT-") {
 		t.Error("the runner configuration leaked into the run log")
 	}
-	if fi, _ := os.Stat(path); fi.Mode().Perm() != 0o600 {
+	if fi, _ := os.Stat(path); runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600 {
 		t.Errorf("run log mode %v, want 0600", fi.Mode().Perm())
 	}
 }
@@ -231,12 +245,7 @@ func TestParseDuration(t *testing.T) {
 }
 
 func TestLoadReportsEveryProblem(t *testing.T) {
-	for _, s := range settings {
-		t.Setenv(s.key, "")
-	}
-	t.Setenv("SIZE", "0")
-	t.Setenv("LOG_DIR", "off")
-	_, _, err := load()
+	_, _, err := load(map[string]string{"SIZE": "0", "LOG_DIR": "off"})
 	for _, want := range []string{"POOL is not set", "RUN is not set", "GITHUB_APP_KEY is not set", "SIZE must be at least 1"} {
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("error %v lacks %q", err, want)
@@ -263,11 +272,9 @@ func TestLabelsIncludeSelfHosted(t *testing.T) {
 	key := filepath.Join(t.TempDir(), "app.pem")
 	k, _ := rsa.GenerateKey(rand.Reader, 2048)
 	os.WriteFile(key, pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(k)}), 0o600)
-	for k, v := range map[string]string{
+	vars := map[string]string{
 		"GITHUB_TARGET": "acme", "GITHUB_APP_ID": "1", "GITHUB_INSTALLATION_ID": "2", "GITHUB_APP_KEY": key,
-		"POOL": "linux", "RUN": "/bin/true", "LOG_DIR": "off",
-	} {
-		t.Setenv(k, v)
+		"POOL": "linux", "RUN": script(t, "true", "exit 0"), "LOG_DIR": "off", "IMAGE": "runner-linux",
 	}
 	for in, want := range map[string]string{
 		"linux,x64":             "self-hosted linux x64",
@@ -275,13 +282,38 @@ func TestLabelsIncludeSelfHosted(t *testing.T) {
 		"linux self-hosted":     "linux self-hosted",
 		"Self-Hosted,linux":     "Self-Hosted linux",
 	} {
-		t.Setenv("LABELS", in)
-		cfg, _, err := load()
+		vars["LABELS"] = in
+		cfg, _, err := load(vars)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := strings.Join(cfg.Labels, " "); got != want {
-			t.Errorf("LABELS=%q gave %q, want %q", in, got, want)
+		if slices.ContainsFunc(cfg.Env, func(kv string) bool { return strings.HasPrefix(kv, "GITHUB_APP_KEY=") }) {
+			t.Error("the App's key would reach the backend")
 		}
+		if !slices.Contains(cfg.Env, "IMAGE=runner-linux") {
+			t.Errorf("backend environment %v lacks IMAGE", cfg.Env)
+		}
+		if got := strings.Join(cfg.Labels, " "); got != want+" "+cfg.Host {
+			t.Errorf("LABELS=%q gave %q, want %q and the host", in, got, want)
+		}
+	}
+}
+
+func TestReadFiles(t *testing.T) {
+	dir := t.TempDir()
+	host, pool := filepath.Join(dir, "github.env"), filepath.Join(dir, "linux.env")
+	os.WriteFile(host, []byte("# host\nGITHUB_TARGET=acme\nSIZE=1\n"), 0o600)
+	os.WriteFile(pool, []byte("export SIZE=3\n\nLABELS=\"linux, x64\"\nIMAGE='a b'\n"), 0o600)
+	vars, err := readFiles([]string{host, pool})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"GITHUB_TARGET": "acme", "SIZE": "3", "LABELS": "linux, x64", "IMAGE": "a b"}
+	if !maps.Equal(vars, want) {
+		t.Errorf("read %v, want %v", vars, want)
+	}
+	os.WriteFile(pool, []byte("SIZE 3\n"), 0o600)
+	if _, err := readFiles([]string{pool}); err == nil || !strings.Contains(err.Error(), "linux.env:1") {
+		t.Errorf("a bad line gave %v", err)
 	}
 }

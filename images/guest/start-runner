@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Runs exactly one job with the runner configuration from RUNNER_JIT or
+# Runs exactly one job with the runner configuration from TESTPILOT_JIT or
 # standard input, and prints the details testpilot-job-hook.sh saves about it.
 set -euo pipefail
-jit=${RUNNER_JIT:-}
+jit=${TESTPILOT_JIT:-}
 [ -n "$jit" ] || read -r jit
-unset RUNNER_JIT
+unset TESTPILOT_JIT
 
 export TESTPILOT_JOB_FILE=${TESTPILOT_JOB_FILE:-/tmp/testpilot-job}
 export ACTIONS_RUNNER_HOOK_JOB_STARTED=${TESTPILOT_HOOK:-/usr/local/bin/testpilot-job-hook.sh}

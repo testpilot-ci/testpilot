@@ -9,7 +9,9 @@ on GitHub if the host is ever lost.
 Testpilot opens no ports. It calls GitHub over HTTPS, and nothing calls
 it. The rules in deploy/testpilot.nft keep containers and QEMU guests off
 the local network and off the host itself. On a Mac, TART_ARGS set to
---net-softnet does the same for tart.
+--net-softnet does the same for tart. On Windows, give Hyper-V guests a
+switch of their own and block it from the local network in Windows
+Firewall, since the Default Switch can reach it.
 
 Keep the runner group to private repositories. On a public repository
 anyone can open a pull request, and a self-hosted runner would run their

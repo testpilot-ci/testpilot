@@ -9,15 +9,17 @@ sees, such as which machine and image ran a job, how long it took to
 boot, and the runners that failed before any job reached them. Folders
 older than LOG_RETENTION are deleted.
 
-Testpilot runs shows the newest records. For anything more, use jq.
+testpilot runs shows the newest records. For anything more, use jq.
 
     cat logs/*/runs.jsonl | jq 'select(.result == "Failed")'
     cat logs/*/runs.jsonl | jq -s 'group_by(.pool) | map({pool: .[0].pool, runs: length})'
 
-A record names the host, pool, slot, runner, labels, backend and image.
+A record names the host, pool, slot, runner, labels, backend, image and
+the image's build, as image_id.
 It names the job by repository, workflow, job, run_id, run_url, sha, ref,
 actor and event. It gives the result, the times boot_ms, idle_ms, job_ms
-and total_ms, whether the runner expired while idle, and any error.
+and total_ms, whether the runner expired while idle, and any error. A
+runner cut off because Testpilot stopped has the result stopped.
 
 The job fields come from a hook in the runner image that runs as a job
 starts. The job then runs on the same machine, so treat those fields as a

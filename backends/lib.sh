@@ -21,5 +21,5 @@ guest_run() {
     ssh "${ssh_opts[@]}" -p "$port" "$GUEST_USER@$host" exit 0 </dev/null 2>/dev/null && break
     sleep 3
   done
-  printf '%s\n' "$RUNNER_JIT" | ssh "${ssh_opts[@]}" -p "$port" "$GUEST_USER@$host" "$GUEST_CMD"
+  printf '%s\n' "$TESTPILOT_JIT" | ssh "${ssh_opts[@]}" -p "$port" "$GUEST_USER@$host" "$GUEST_CMD"
 }

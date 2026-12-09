@@ -5,9 +5,9 @@
   </picture>
 </h1>
 
-Testpilot runs self-hosted GitHub Actions runners on machines you own. Every job gets a fresh Linux, Windows or macOS machine, which is thrown away when the job is done.
+Testpilot runs self-hosted GitHub Actions runners on machines you own or rent. Every job gets a fresh Linux, Windows or macOS machine, which is thrown away when the job is done.
 
-Download a build for Linux or macOS from the [releases](https://github.com/testpilot-ci/testpilot/releases), or build it with Go 1.27.
+Download a build for Linux, macOS or Windows from the [releases](https://github.com/testpilot-ci/testpilot/releases), or build it with Go 1.27.
 
 ```sh
 go build -o testpilot .

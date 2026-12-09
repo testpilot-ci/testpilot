@@ -25,6 +25,12 @@ Linux with QEMU
     passwordless sudo. Copy images/guest into it and run setup-unix.sh as
     above. Shut it down and point DISK at the file.
 
+Hyper-V
+
+    Hyper-V uses the same guests as QEMU, saved as a .vhdx disk. Linux
+    guests need the Hyper-V integration services, so that the host can see
+    their address. Point DISK at the file.
+
 Windows with QEMU
 
     Install Windows on a qcow2 disk, with the virtio drivers attached so

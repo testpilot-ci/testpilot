@@ -1,0 +1,122 @@
+name: hyperv
+on:
+  push:
+    branches: [main]
+    paths: [backends/hyperv.ps1, .github/workflows/hyperv.yml, .github/hyperv-user-data.yaml]
+  pull_request:
+    paths: [backends/hyperv.ps1, .github/workflows/hyperv.yml, .github/hyperv-user-data.yaml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  job:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+
+      # Building the guest takes a quarter of an hour, so it is built once
+      # and kept until its recipe changes. Raise the number after changing
+      # the steps that build it.
+      - id: guest
+        uses: actions/cache/restore@v4
+        with:
+          path: C:\hv
+          key: hyperv-guest-1-${{ hashFiles('.github/hyperv-user-data.yaml') }}
+
+      - name: Make a switch
+        shell: powershell
+        run: |
+          # A switch of its own, with NAT to the internet. The guest has a
+          # fixed address on it, since there is no DHCP server.
+          New-VMSwitch -Name testpilot -SwitchType Internal | Out-Null
+          $nic = (Get-NetAdapter | Where-Object Name -like '*testpilot*').ifIndex
+          New-NetIPAddress -IPAddress 192.168.77.1 -PrefixLength 24 -InterfaceIndex $nic | Out-Null
+          New-NetNat -Name testpilot -InternalIPInterfaceAddressPrefix 192.168.77.0/24 | Out-Null
+
+      - name: Make a key
+        if: steps.guest.outputs.cache-hit != 'true'
+        shell: bash
+        run: mkdir -p /c/hv && ssh-keygen -q -t ed25519 -N '' -f /c/hv/key
+
+      - name: Make an Ubuntu guest
+        if: steps.guest.outputs.cache-hit != 'true'
+        shell: powershell
+        run: |
+          $dir = 'C:\hv'
+          choco install qemu -y --no-progress | Out-Null
+          Invoke-WebRequest https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.img -OutFile "$env:RUNNER_TEMP\noble.img"
+          & 'C:\Program Files\qemu\qemu-img.exe' convert -O vhdx -o subformat=dynamic "$env:RUNNER_TEMP\noble.img" "$dir\base.vhdx"
+          fsutil sparse setflag "$dir\base.vhdx" 0 | Out-Null
+
+          # cloud-init reads its settings from a disk labelled CIDATA.
+          $userData = (Get-Content .github\hyperv-user-data.yaml -Raw).Replace('PUBLIC_KEY', (Get-Content "$dir\key.pub").Trim())
+          $seed = "$env:RUNNER_TEMP\seed.vhdx"
+          New-VHD -Path $seed -SizeBytes 64MB -Dynamic | Out-Null
+          $vol = Mount-VHD -Path $seed -Passthru | Initialize-Disk -PartitionStyle MBR -PassThru |
+            New-Partition -UseMaximumSize -AssignDriveLetter | Format-Volume -FileSystem FAT -NewFileSystemLabel CIDATA -Confirm:$false
+          [IO.File]::WriteAllText("$($vol.DriveLetter):\user-data", $userData.Replace("`r", ''))
+          [IO.File]::WriteAllText("$($vol.DriveLetter):\meta-data", "instance-id: testpilot-bake`n")
+          Dismount-VHD -Path $seed
+
+          New-VM -Name bake -Generation 2 -VHDPath "$dir\base.vhdx" -SwitchName testpilot -MemoryStartupBytes 2GB | Out-Null
+          Set-VM -Name bake -ProcessorCount 2
+          Set-VMFirmware -VMName bake -EnableSecureBoot Off
+          Add-VMHardDiskDrive -VMName bake -Path $seed
+          Set-VMComPort -VMName bake -Number 1 -Path \\.\pipe\bake
+          Start-VM -Name bake
+
+          # Keep the guest's console, to show what went wrong if it fails.
+          $console = Start-Job {
+            $pipe = New-Object IO.Pipes.NamedPipeClientStream '.', 'bake', 'In'
+            $pipe.Connect(60000)
+            $reader = New-Object IO.StreamReader $pipe
+            while ($null -ne ($line = $reader.ReadLine())) { Add-Content "$env:RUNNER_TEMP\console.log" $line }
+          }
+          $deadline = (Get-Date).AddMinutes(25)
+          while ((Get-VM bake).State -ne 'Off' -and (Get-Date) -lt $deadline) {
+            $ip = (Get-VMNetworkAdapter -VMName bake).IPAddresses -join ' '
+            if ($ip) { "Hyper-V sees the guest at $ip" }
+            Start-Sleep 20
+          }
+          $state = (Get-VM bake).State
+          Stop-Job $console
+          Get-Content "$env:RUNNER_TEMP\console.log" -ErrorAction SilentlyContinue | Select-String 'cloud-init|kvp|runcmd|error|fail' -CaseSensitive:$false | Select-Object -Last 60
+          if ($state -ne 'Off') { throw 'the guest did not finish setting up' }
+          Remove-VM -Name bake -Force
+
+      - if: steps.guest.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: C:\hv
+          key: ${{ steps.guest.outputs.cache-primary-key }}
+
+      - name: Run one job with hyperv.ps1
+        shell: powershell
+        env:
+          TESTPILOT_NAME: ci-hyperv-0-abc
+          TESTPILOT_SLOT: '0'
+          TESTPILOT_JIT: testpilot-jit-config
+          DISK: C:\hv\base.vhdx
+          SWITCH: testpilot
+          SECURE_BOOT: 'off'
+          CPUS: '2'
+          MEMORY_MB: '2048'
+          SSH_KEY: C:\hv\key
+          GUEST_USER: runner
+          GUEST_CMD: cat
+        run: |
+          # The step's shell stops at the first line on stderr. Let the
+          # backend finish and judge it by its exit code and output instead.
+          $ErrorActionPreference = 'Continue'
+          icacls C:\hv\key /inheritance:r /grant:r "$($env:USERNAME):F" | Out-Null
+
+          # The guest echoes the runner config back, as Testpilot would run it.
+          $out = powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File backends\hyperv.ps1 2>&1 | Out-String
+          $code = $LASTEXITCODE
+          $out
+          if ($code -ne 0) { throw "hyperv.ps1 exited with $code" }
+          if ($out -notmatch 'testpilot-jit-config') { throw 'the guest did not get the runner config' }
+          if (Get-VM) { throw 'a machine was left behind' }
+          if (Test-Path "$env:TEMP\ci-hyperv-0-abc.vhdx") { throw 'a disk was left behind' }
+          'the job ran and was cleaned up'

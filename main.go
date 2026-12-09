@@ -1,8 +1,8 @@
 // The testpilot command keeps a pool of self-hosted GitHub Actions runners
-// on machines you own. Every runner lives for exactly one job. A slot asks
-// GitHub for a single-use runner, hands it to a backend script that boots a
-// fresh container or virtual machine, waits for the job to finish, and then
-// starts over with a new one.
+// on machines you own or rent. Every runner lives for exactly one job. A
+// slot asks GitHub for a single-use runner, hands it to a backend script
+// that boots a fresh container or virtual machine, waits for the job to
+// finish, and then starts over with a new one.
 //
 // Run testpilot help to learn the rest.
 package main
@@ -19,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"text/tabwriter"
 	"time"
@@ -41,11 +42,11 @@ func main() {
 	var err error
 	switch cmd {
 	case "run":
-		err = runPool()
+		err = runPool(args)
 	case "check":
-		err = check()
+		err = check(args)
 	case "config":
-		showConfig()
+		err = showConfig(args)
 	case "runs":
 		err = showRuns(args)
 	case "help", "-h", "--help":
@@ -66,8 +67,20 @@ func main() {
 	}
 }
 
-func runPool() error {
-	cfg, gh, err := load()
+// settingsFor reads the settings files a command was given.
+func settingsFor(cmd string, files []string) (config, *GitHub, error) {
+	if len(files) == 0 {
+		return config{}, nil, fmt.Errorf("testpilot %s takes the pool's settings files, such as\n  testpilot %s github.env pools/linux.env", cmd, cmd)
+	}
+	vars, err := readFiles(files)
+	if err != nil {
+		return config{}, nil, err
+	}
+	return load(vars)
+}
+
+func runPool(files []string) error {
+	cfg, gh, err := settingsFor("run", files)
 	if err != nil {
 		return err
 	}
@@ -85,8 +98,12 @@ func runPool() error {
 	return nil
 }
 
-func check() error {
-	cfg, gh, err := load()
+func check(args []string) error {
+	boot := len(args) > 0 && args[0] == "--boot"
+	if boot {
+		args = args[1:]
+	}
+	cfg, gh, err := settingsFor("check", args)
 	if err != nil {
 		return err
 	}
@@ -102,13 +119,49 @@ func check() error {
 	if dir, err := filepath.Abs(cfg.LogDir); err == nil && cfg.LogDir != "" {
 		fmt.Printf("Run logs go to %s.\n", dir)
 	}
+	if boot {
+		return bootOne(cfg, gh)
+	}
 	return nil
 }
 
-func showConfig() {
+// bootOne boots one machine and waits for its runner to connect to GitHub.
+// The runner carries only a label no workflow asks for, so it never takes a
+// job, and it uses the slot after the pool's last, so it can run beside the
+// pool.
+func bootOne(cfg config, gh *GitHub) error {
+	fmt.Println("\nBooting one machine to see its runner connect. This can take a few minutes.")
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+	defer cancel()
+	name := fmt.Sprintf("%s-%s-%d-check", cfg.Host, cfg.Pool, cfg.Size)
+	id, jit, err := gh.JITConfig(ctx, name, []string{"self-hosted", "testpilot-check"})
+	if err != nil {
+		return err
+	}
+	defer gh.DeleteRunner(context.WithoutCancel(ctx), id)
+
+	var ready atomic.Bool
+	err = backend(ctx, cfg, name, jit, cfg.Size, func(s string) {
+		if strings.Contains(s, "Listening for Jobs") {
+			ready.Store(true)
+			cancel()
+		}
+	})
+	if !ready.Load() {
+		return fmt.Errorf("the runner never connected to GitHub. Its output is above.\n%v", err)
+	}
+	fmt.Println("A machine booted, its runner connected to GitHub, and both are gone again.")
+	return nil
+}
+
+func showConfig(files []string) error {
+	vars, err := readFiles(files)
+	if err != nil {
+		return err
+	}
 	w := tabwriter.NewWriter(os.Stdout, 0, 4, 3, ' ', 0)
 	for _, s := range settings {
-		v := os.Getenv(s.key)
+		v := vars[s.key]
 		switch {
 		case v == "" && s.def == "":
 			v = "not set"
@@ -123,17 +176,24 @@ Durations take Go syntax such as 90s or 1h30m, a plain number of
 milliseconds, or days written as 30d. Any other variable, such as IMAGE
 or CPUS, is passed to the backend. See testpilot help backends.
 `)
+	return nil
 }
 
 func showRuns(args []string) error {
 	n := 20
 	if len(args) > 0 {
-		var err error
-		if n, err = strconv.Atoi(args[0]); err != nil || n < 1 {
-			return fmt.Errorf("testpilot runs takes a number of runs to show, not %q", args[0])
+		if v, err := strconv.Atoi(args[0]); err == nil {
+			if v < 1 {
+				return fmt.Errorf("testpilot runs takes a number of runs to show, not %d", v)
+			}
+			n, args = v, args[1:]
 		}
 	}
-	dir := cmp.Or(os.Getenv("LOG_DIR"), "logs")
+	vars, err := readFiles(args)
+	if err != nil {
+		return err
+	}
+	dir := cmp.Or(vars["LOG_DIR"], "logs")
 	runs, err := recentRuns(dir, n)
 	if err != nil || len(runs) == 0 {
 		fmt.Printf("No runs are recorded in %s yet.\n", dir)
@@ -164,8 +224,7 @@ func help(args []string) error {
 		topic = args[0]
 	}
 	if topic == "config" {
-		showConfig()
-		return nil
+		return showConfig(nil)
 	}
 	b, err := helpFiles.ReadFile("help/" + topic + ".txt")
 	if err != nil {

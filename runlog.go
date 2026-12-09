@@ -41,6 +41,7 @@ type record struct {
 	Labels     []string `json:"labels"`
 	Backend    string   `json:"backend"`
 	Image      string   `json:"image,omitempty"`
+	ImageID    string   `json:"image_id,omitempty"`
 	Repository string   `json:"repository,omitempty"`
 	Workflow   string   `json:"workflow,omitempty"`
 	Job        string   `json:"job,omitempty"`
@@ -63,10 +64,16 @@ type record struct {
 
 func newRun(cfg config, name string, slot int) *run {
 	now := time.Now()
-	return &run{start: now, record: record{
+	r := &run{start: now, record: record{
 		Time: now.UTC().Format(stamp), Host: cfg.Host, Pool: cfg.Pool, Slot: slot, Runner: name,
 		Labels: cfg.Labels, Backend: cfg.Backend, Image: cfg.Image,
 	}}
+	// A disk image is known by when it was last written. Backends that use
+	// other images can name the build with an IMAGE_ID line.
+	if fi, err := os.Stat(cfg.Image); err == nil && fi.Mode().IsRegular() {
+		r.ImageID = fi.ModTime().UTC().Format(stamp)
+	}
+	return r
 }
 
 func (r *run) line(s string) {
@@ -116,6 +123,8 @@ func (r *run) jobField(key string) *string {
 		return &r.Event
 	case "SERVER_URL":
 		return &r.serverURL
+	case "IMAGE_ID":
+		return &r.ImageID
 	}
 	return nil
 }
