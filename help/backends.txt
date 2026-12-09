@@ -8,9 +8,10 @@ throws the machine away. Testpilot starts it with three variables set.
 Every other variable in the pool's environment is passed along, so the
 pool file can carry settings for its backend. When the backend exits the
 runner is done. If it runs past JOB_TIMEOUT, or Testpilot is stopped, its
-process group gets SIGTERM and, two minutes later, SIGKILL.
+process group gets SIGTERM and, two minutes later, SIGKILL. On Windows it
+is killed at once, with everything it started.
 
-Three backends come with Testpilot.
+Four backends come with Testpilot.
 
     docker.sh   Linux containers on a Linux host. They start in seconds
                 and many fit on one machine.
@@ -19,6 +20,10 @@ Three backends come with Testpilot.
     qemu.sh     virtual machines, with KVM on Linux or HVF on a Mac. Use
                 it for Windows, Linux, and Windows on ARM.
                 DISK CPUS MEMORY BASE_PORT DISK_IF QEMU_BIN QEMU_ARGS
+
+    hyperv.ps1  Windows and Linux virtual machines with Hyper-V on a
+                Windows PC.
+                DISK CPUS MEMORY_MB SWITCH SECURE_BOOT
 
     tart.sh     macOS and Linux virtual machines on Apple silicon. Apple
                 allows two macOS machines at a time on one Mac.
