@@ -1,0 +1,5 @@
+/testpilot
+/logs/
+*.pem
+vm_key
+vm_key.pub
