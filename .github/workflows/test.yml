@@ -35,3 +35,24 @@ jobs:
       - name: Check the shell scripts
         shell: bash
         run: for f in backends/*.sh images/guest/start-runner images/guest/*.sh; do bash -n "$f"; done
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Run a job with docker.sh
+        env:
+          TESTPILOT_NAME: ci-docker-1
+          TESTPILOT_SLOT: '1'
+          TESTPILOT_JIT: unused
+          IMAGE: busybox
+          CPUS: '2'
+          NETWORK: bridge
+          DOCKER_ARGS: --entrypoint nproc
+        run: |
+          # The container prints how many cores it sees, which should be its
+          # own two, not the host's.
+          docker pull -q busybox
+          out=$(backends/docker.sh)
+          echo "$out"
+          grep -q '::testpilot:: IMAGE_ID=sha256:' <<<"$out"
+          [ "$(tail -n 1 <<<"$out")" = 2 ]
