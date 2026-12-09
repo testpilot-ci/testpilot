@@ -19,6 +19,6 @@ RUN arch=$([ "$TARGETARCH" = arm64 ] && echo arm64 || echo x64) \
  && ./bin/installdependencies.sh \
  && chown -R runner:runner /home/runner
 
-COPY --chmod=755 guest/start-runner guest/testpilot-job-hook /usr/local/bin/
+COPY --chmod=755 guest/start-runner guest/testpilot-job-hook.sh /usr/local/bin/
 USER runner
 ENTRYPOINT ["/usr/local/bin/start-runner"]

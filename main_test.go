@@ -4,7 +4,9 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
+	"crypto/x509"
 	"encoding/json"
+	"encoding/pem"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -253,6 +255,33 @@ func TestHelpTopics(t *testing.T) {
 	for _, topic := range []string{"testpilot", "setup", "backends", "images", "logs", "security"} {
 		if _, err := helpFiles.ReadFile("help/" + topic + ".txt"); err != nil {
 			t.Errorf("help %s: %v", topic, err)
+		}
+	}
+}
+
+func TestLabelsIncludeSelfHosted(t *testing.T) {
+	key := filepath.Join(t.TempDir(), "app.pem")
+	k, _ := rsa.GenerateKey(rand.Reader, 2048)
+	os.WriteFile(key, pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(k)}), 0o600)
+	for k, v := range map[string]string{
+		"GITHUB_TARGET": "acme", "GITHUB_APP_ID": "1", "GITHUB_INSTALLATION_ID": "2", "GITHUB_APP_KEY": key,
+		"POOL": "linux", "RUN": "/bin/true", "LOG_DIR": "off",
+	} {
+		t.Setenv(k, v)
+	}
+	for in, want := range map[string]string{
+		"linux,x64":             "self-hosted linux x64",
+		"self-hosted,linux,x64": "self-hosted linux x64",
+		"linux self-hosted":     "linux self-hosted",
+		"Self-Hosted,linux":     "Self-Hosted linux",
+	} {
+		t.Setenv("LABELS", in)
+		cfg, _, err := load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Join(cfg.Labels, " "); got != want {
+			t.Errorf("LABELS=%q gave %q, want %q", in, got, want)
 		}
 	}
 }

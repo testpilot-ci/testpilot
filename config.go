@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -42,7 +43,7 @@ var settings = []setting{
 	{"GITHUB_API", "https://api.github.com", "API address, for GitHub Enterprise Server"},
 	{"POOL", "", "name of this pool, used in runner names"},
 	{"SIZE", "1", "number of runners to keep alive"},
-	{"LABELS", "", "runner labels, separated by commas"},
+	{"LABELS", "", "runner labels, separated by commas, with self-hosted added"},
 	{"RUN", "", "backend that boots one machine"},
 	{"JOB_TIMEOUT", "6h", "longest a runner may live, busy or not"},
 	{"RUNNER_TTL", "0", "replace runners idle this long, 0 for never"},
@@ -68,6 +69,11 @@ func load() (config, *GitHub, error) {
 		Retention: e.dur("LOG_RETENTION"),
 		Host:      host,
 		Image:     cmp.Or(os.Getenv("IMAGE"), os.Getenv("DISK")),
+	}
+	// A runner made from a JIT config carries only the labels it is given,
+	// and workflows ask for self-hosted, so every runner gets it.
+	if !slices.ContainsFunc(cfg.Labels, func(l string) bool { return strings.EqualFold(l, "self-hosted") }) {
+		cfg.Labels = append([]string{"self-hosted"}, cfg.Labels...)
 	}
 	cfg.Backend = filepath.Base(cfg.Run)
 
