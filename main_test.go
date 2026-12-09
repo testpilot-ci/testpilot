@@ -293,8 +293,8 @@ func TestLabelsIncludeSelfHosted(t *testing.T) {
 		if !slices.Contains(cfg.Env, "IMAGE=runner-linux") {
 			t.Errorf("backend environment %v lacks IMAGE", cfg.Env)
 		}
-		if got := strings.Join(cfg.Labels, " "); got != want {
-			t.Errorf("LABELS=%q gave %q, want %q", in, got, want)
+		if got := strings.Join(cfg.Labels, " "); got != want+" "+cfg.Host {
+			t.Errorf("LABELS=%q gave %q, want %q and the host", in, got, want)
 		}
 	}
 }

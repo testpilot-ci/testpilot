@@ -44,11 +44,11 @@ var settings = []setting{
 	{"GITHUB_API", "https://api.github.com", "API address, for GitHub Enterprise Server"},
 	{"POOL", "", "name of this pool, used in runner names"},
 	{"SIZE", "1", "number of runners to keep alive"},
-	{"LABELS", "", "runner labels, separated by commas, with self-hosted added"},
+	{"LABELS", "", "runner labels, separated by commas, with self-hosted, the host and the pool added"},
 	{"RUN", "", "backend that boots one machine"},
 	{"JOB_TIMEOUT", "6h", "longest a runner may live, busy or not"},
 	{"RUNNER_TTL", "0", "replace runners idle this long, 0 for never"},
-	{"RETRY_DELAY", "30s", "pause after a runner fails"},
+	{"RETRY_DELAY", "30s", "pause after a runner fails, doubling up to ten minutes"},
 	{"LOG_DIR", "logs", "folder for run logs, or off"},
 	{"LOG_RETENTION", "30d", "delete run logs older than this, 0 to keep them"},
 }
@@ -76,10 +76,19 @@ func load(vars map[string]string) (config, *GitHub, error) {
 			cfg.Env = append(cfg.Env, k+"="+v)
 		}
 	}
-	// A runner made from a JIT config carries only the labels it is given,
-	// and workflows ask for self-hosted, so every runner gets it.
-	if !slices.ContainsFunc(cfg.Labels, func(l string) bool { return strings.EqualFold(l, "self-hosted") }) {
+	// A runner made from a JIT config carries only the labels it is given.
+	// Workflows ask for self-hosted, and the host and pool names let a job
+	// pick one machine or pool.
+	has := func(l string) bool {
+		return slices.ContainsFunc(cfg.Labels, func(x string) bool { return strings.EqualFold(x, l) })
+	}
+	if !has("self-hosted") {
 		cfg.Labels = append([]string{"self-hosted"}, cfg.Labels...)
+	}
+	for _, l := range []string{host, cfg.Pool} {
+		if l != "" && !has(l) {
+			cfg.Labels = append(cfg.Labels, l)
+		}
 	}
 	cfg.Backend = filepath.Base(cfg.Run)
 

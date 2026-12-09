@@ -15,16 +15,27 @@ import (
 	"time"
 )
 
-// keepAlive keeps one slot filled with a runner until ctx is cancelled.
+// keepAlive keeps one slot filled with a runner until ctx is cancelled. The
+// pause after a failure doubles each time, up to ten minutes, so that a
+// broken image does not register runners with GitHub all day.
 func keepAlive(ctx context.Context, cfg config, gh *GitHub, slot int) {
+	failures := 0
 	for ctx.Err() == nil {
 		name := fmt.Sprintf("%s-%s-%d-%s", cfg.Host, cfg.Pool, slot, strings.ToLower(rand.Text()[:6]))
-		if err := once(ctx, cfg, gh, name, slot); err != nil && ctx.Err() == nil {
-			slog.Error("runner failed", "runner", name, "err", err, "retry_in", cfg.Retry)
-			select {
-			case <-ctx.Done():
-			case <-time.After(cfg.Retry):
-			}
+		err := once(ctx, cfg, gh, name, slot)
+		if err == nil || ctx.Err() != nil {
+			failures = 0
+			continue
+		}
+		failures++
+		pause := min(cfg.Retry<<min(failures-1, 10), max(cfg.Retry, 10*time.Minute))
+		slog.Error("runner failed", "runner", name, "err", err, "retry_in", pause)
+		if failures == 5 {
+			slog.Error("five runners in a row have failed. Check the backend and its image with testpilot check --boot.", "pool", cfg.Pool, "slot", slot)
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(pause):
 		}
 	}
 }
@@ -48,6 +59,7 @@ func once(ctx context.Context, cfg config, gh *GitHub, name string, slot int) er
 	// A runner that has waited longer than RUNNER_TTL is replaced. GitHub
 	// refuses to delete a runner that is running a job, so asking it first
 	// means a busy runner is never cut short.
+	parent := ctx
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
 	var expired atomic.Bool
@@ -65,10 +77,14 @@ func once(ctx context.Context, cfg config, gh *GitHub, name string, slot int) er
 	log := openRunLog(cfg.LogDir, r)
 	slog.Info("runner started", "runner", name)
 	err = backend(ctx, cfg, name, jit, slot, func(s string) { r.line(s); log.line(s) })
-	if expired.Load() {
+	stopped := parent.Err() != nil && !expired.Load()
+	if expired.Load() || stopped {
 		err = nil
 	}
 	rec := r.finish(err, expired.Load())
+	if stopped && rec.Result == "" {
+		rec.Result = "stopped"
+	}
 	log.close(&rec)
 	slog.Info("runner finished", "runner", name, "result", rec.Result, "repository", rec.Repository,
 		"job_ms", rec.JobMS, "total_ms", rec.TotalMS, "expired", rec.Expired, "err", rec.Error)
