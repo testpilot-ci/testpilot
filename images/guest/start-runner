@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Runs exactly one job with the runner configuration from RUNNER_JIT or
+# standard input, and prints the details testpilot-job-hook saves about it.
+set -euo pipefail
+jit=${RUNNER_JIT:-}
+[ -n "$jit" ] || read -r jit
+unset RUNNER_JIT
+
+export TESTPILOT_JOB_FILE=${TESTPILOT_JOB_FILE:-/tmp/testpilot-job}
+export ACTIONS_RUNNER_HOOK_JOB_STARTED=${TESTPILOT_HOOK:-/usr/local/bin/testpilot-job-hook}
+rm -f "$TESTPILOT_JOB_FILE"
+
+( while [ ! -s "$TESTPILOT_JOB_FILE" ]; do sleep 0.5; done; cat "$TESTPILOT_JOB_FILE" ) &
+poller=$!
+
+cd "${RUNNER_DIR:-$HOME/actions-runner}"
+rc=0
+./run.sh --jitconfig "$jit" || rc=$?
+kill "$poller" 2>/dev/null || true
+exit "$rc"
