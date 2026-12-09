@@ -18,7 +18,7 @@ jobs:
       # Building the guest takes a quarter of an hour, so it is built once
       # and kept until its recipe changes.
       - id: guest
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: C:\hv
           key: hyperv-guest-${{ hashFiles('.github/workflows/hyperv.yml', '.github/hyperv-user-data.yaml') }}
@@ -83,6 +83,12 @@ jobs:
           Get-Content "$env:RUNNER_TEMP\console.log" -ErrorAction SilentlyContinue | Select-String 'cloud-init|kvp|runcmd|error|fail' -CaseSensitive:$false | Select-Object -Last 60
           if ($state -ne 'Off') { throw 'the guest did not finish setting up' }
           Remove-VM -Name bake -Force
+
+      - if: steps.guest.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: C:\hv
+          key: ${{ steps.guest.outputs.cache-primary-key }}
 
       - name: Run one job with hyperv.ps1
         shell: powershell
