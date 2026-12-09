@@ -1,0 +1,207 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/sha256"
+	"crypto/x509"
+	"encoding/base64"
+	"encoding/json"
+	"encoding/pem"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"os"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+// GitHub speaks to the GitHub API as an App. It knows just enough to create,
+// count and delete runners. Target is an organization, or owner/repo for a
+// personal account.
+type GitHub struct {
+	API       string
+	Target    string
+	AppID     string
+	InstallID string
+	GroupID   int
+	Key       *rsa.PrivateKey
+	HTTP      *http.Client
+
+	mu      sync.Mutex
+	token   string
+	expires time.Time
+}
+
+func (g *GitHub) runnersPath() string {
+	if strings.Contains(g.Target, "/") {
+		return "/repos/" + g.Target + "/actions/runners"
+	}
+	return "/orgs/" + g.Target + "/actions/runners"
+}
+
+// JITConfig registers a runner that is good for one job and returns its ID
+// and the configuration the runner needs to start.
+func (g *GitHub) JITConfig(ctx context.Context, name string, labels []string) (int64, string, error) {
+	body := map[string]any{"name": name, "runner_group_id": g.GroupID, "labels": labels, "work_folder": "_work"}
+	var out struct {
+		Runner struct {
+			ID int64 `json:"id"`
+		} `json:"runner"`
+		JIT string `json:"encoded_jit_config"`
+	}
+	if _, err := g.call(ctx, "POST", g.runnersPath()+"/generate-jitconfig", body, &out); err != nil {
+		return 0, "", err
+	}
+	if out.JIT == "" {
+		return 0, "", errors.New("GitHub returned an empty runner configuration")
+	}
+	return out.Runner.ID, out.JIT, nil
+}
+
+// DeleteRunner removes a runner. A runner that is already gone is not an error.
+func (g *GitHub) DeleteRunner(ctx context.Context, id int64) error {
+	status, err := g.call(ctx, "DELETE", fmt.Sprintf("%s/%d", g.runnersPath(), id), nil, nil)
+	if status == http.StatusNotFound {
+		return nil
+	}
+	return err
+}
+
+// CountRunners returns how many runners are registered. Testpilot check uses
+// it to prove the App can see them.
+func (g *GitHub) CountRunners(ctx context.Context) (int, error) {
+	var out struct {
+		Total int `json:"total_count"`
+	}
+	_, err := g.call(ctx, "GET", g.runnersPath()+"?per_page=1", nil, &out)
+	return out.Total, err
+}
+
+func (g *GitHub) call(ctx context.Context, method, path string, body, out any) (int, error) {
+	tok, err := g.installationToken(ctx)
+	if err != nil {
+		return 0, err
+	}
+	return g.do(ctx, method, path, "token "+tok, body, out)
+}
+
+// installationToken returns the App's token for its installation. Tokens
+// last an hour, and a new one is fetched when fewer than five minutes remain.
+func (g *GitHub) installationToken(ctx context.Context) (string, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if time.Until(g.expires) > 5*time.Minute {
+		return g.token, nil
+	}
+	jwt, err := g.jwt(time.Now())
+	if err != nil {
+		return "", err
+	}
+	var out struct {
+		Token     string    `json:"token"`
+		ExpiresAt time.Time `json:"expires_at"`
+	}
+	if _, err := g.do(ctx, "POST", "/app/installations/"+g.InstallID+"/access_tokens", "Bearer "+jwt, nil, &out); err != nil {
+		return "", err
+	}
+	g.token, g.expires = out.Token, out.ExpiresAt
+	return g.token, nil
+}
+
+// jwt signs the short-lived token that identifies the App itself.
+func (g *GitHub) jwt(now time.Time) (string, error) {
+	var iss any = g.AppID
+	if n, err := strconv.ParseInt(g.AppID, 10, 64); err == nil {
+		iss = n
+	}
+	claims, err := json.Marshal(map[string]any{
+		"iat": now.Add(-time.Minute).Unix(), // allows for a little clock drift
+		"exp": now.Add(9 * time.Minute).Unix(),
+		"iss": iss,
+	})
+	if err != nil {
+		return "", err
+	}
+	b64 := base64.RawURLEncoding.EncodeToString
+	msg := b64([]byte(`{"alg":"RS256","typ":"JWT"}`)) + "." + b64(claims)
+	sum := sha256.Sum256([]byte(msg))
+	sig, err := rsa.SignPKCS1v15(rand.Reader, g.Key, crypto.SHA256, sum[:])
+	if err != nil {
+		return "", err
+	}
+	return msg + "." + b64(sig), nil
+}
+
+func (g *GitHub) do(ctx context.Context, method, path, auth string, body, out any) (int, error) {
+	var r io.Reader
+	if body != nil {
+		b, err := json.Marshal(body)
+		if err != nil {
+			return 0, err
+		}
+		r = bytes.NewReader(b)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, g.API+path, r)
+	if err != nil {
+		return 0, err
+	}
+	req.Header.Set("Authorization", auth)
+	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
+	req.Header.Set("User-Agent", "testpilot")
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	resp, err := g.HTTP.Do(req)
+	if err != nil {
+		return 0, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 300 {
+		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
+		return resp.StatusCode, fmt.Errorf("%s %s: %s: %s", method, path, resp.Status, bytes.TrimSpace(msg))
+	}
+	if out != nil {
+		return resp.StatusCode, json.NewDecoder(resp.Body).Decode(out)
+	}
+	return resp.StatusCode, nil
+}
+
+// loadKey reads the App's private key. GitHub issues PKCS #1 keys, and PKCS #8
+// works too.
+func loadKey(path string) (*rsa.PrivateKey, error) {
+	if path == "" {
+		return nil, errors.New("not set")
+	}
+	if fi, err := os.Stat(path); err == nil && fi.Mode().Perm()&0o077 != 0 {
+		slog.Warn("other users can read the private key, chmod it to 600", "path", path)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	block, _ := pem.Decode(data)
+	if block == nil {
+		return nil, errors.New("it is not a PEM file")
+	}
+	if k, err := x509.ParsePKCS1PrivateKey(block.Bytes); err == nil {
+		return k, nil
+	}
+	k, err := x509.ParsePKCS8PrivateKey(block.Bytes)
+	if err != nil {
+		return nil, err
+	}
+	rk, ok := k.(*rsa.PrivateKey)
+	if !ok {
+		return nil, errors.New("it is not an RSA key")
+	}
+	return rk, nil
+}
