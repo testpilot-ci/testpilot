@@ -5,6 +5,8 @@
   </picture>
 </h1>
 
+[![Join us on Discord](https://img.shields.io/badge/Discord-Join_us-5865F2?logo=discord&logoColor=white)](https://discord.gg/qZnNmYukcK)
+
 Testpilot turns your own machines into CI runners for GitHub Actions, GitLab, Forgejo or any git service.
 
 Every job starts clean on Linux, Windows or macOS, and can test on Android and Apple devices too.
