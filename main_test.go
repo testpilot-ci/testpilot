@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
@@ -12,6 +13,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"runtime"
@@ -52,7 +54,9 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method == "GET" && r.URL.Path == "/repos/acme/api/actions/runs/42/attempts/1/jobs":
 		io.WriteString(w, `{"jobs": [
 			{"runner_name": null, "created_at": "2026-12-09T23:10:00Z", "started_at": "2026-12-09T23:10:01Z"},
-			{"runner_name": "srv-a-linux-0-abc", "created_at": "2026-12-09T23:10:32Z", "started_at": "2026-12-09T23:15:36Z"}]}`)
+			{"id": 9, "runner_name": "srv-a-linux-0-abc", "created_at": "2026-12-09T23:10:32Z", "started_at": "2026-12-09T23:15:36Z"}]}`)
+	case r.Method == "GET" && r.URL.Path == "/repos/acme/api/actions/jobs/9/logs":
+		io.WriteString(w, "2026-12-09T21:19:13.1Z setting up\n2026-12-09T21:19:14.1Z \x1b[31mwent\x07 wrong\x1b[0m\n2026-12-09T21:19:15.1Z ##[error]exit code 1\n2026-12-09T21:19:16.1Z cleaning up\n")
 	case r.Method == "GET" && r.URL.Path == runners:
 		json.NewEncoder(w).Encode(map[string]any{"total_count": 7})
 	case r.Method == "DELETE" && strings.HasPrefix(r.URL.Path, runners+"/"):
@@ -101,8 +105,8 @@ func TestOnce(t *testing.T) {
 	t.Setenv("GITHUB_APP_KEY", "/secret.pem")
 	t.Setenv("GITHUB_TOKEN", "kept")
 	cfg := testConfig(writeScript(t,
-		`echo "$TESTPILOT_NAME $TESTPILOT_SLOT $TESTPILOT_KEY ${GITHUB_APP_KEY:-hidden} $GITHUB_TOKEN $IMAGE" > `+out,
-		`$k = if ($env:GITHUB_APP_KEY) { $env:GITHUB_APP_KEY } else { 'hidden' }; "$env:TESTPILOT_NAME $env:TESTPILOT_SLOT $env:TESTPILOT_KEY $k $env:GITHUB_TOKEN $env:IMAGE" | Set-Content -Encoding ascii '`+out+`'`))
+		`echo "Running job: test"; echo "$TESTPILOT_NAME $TESTPILOT_SLOT $TESTPILOT_KEY ${GITHUB_APP_KEY:-hidden} $GITHUB_TOKEN $IMAGE" > `+out,
+		`"Running job: test"; $k = if ($env:GITHUB_APP_KEY) { $env:GITHUB_APP_KEY } else { 'hidden' }; "$env:TESTPILOT_NAME $env:TESTPILOT_SLOT $env:TESTPILOT_KEY $k $env:GITHUB_TOKEN $env:IMAGE" | Set-Content -Encoding ascii '`+out+`'`))
 	cfg.Env = []string{"IMAGE=runner-linux"}
 
 	if err := newPool(cfg, gh).once(t.Context(), "srv-a-linux-3-abc", 3); err != nil {
@@ -119,6 +123,38 @@ func TestOnce(t *testing.T) {
 	newPool(cfg, gh).once(t.Context(), "srv-a-linux-3-def", 3)
 	if fake.tokens != 1 {
 		t.Errorf("fetched %d installation tokens, want 1", fake.tokens)
+	}
+}
+
+func TestOutputLimit(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("PowerShell takes too long to print this much")
+	}
+	gh := newGitHub(t, &fakeGitHub{})
+	cfg := testConfig(writeScript(t, `echo "Running job: test"; yes "$(printf %01000d 0)" | head -n 12000; echo "Job test completed with result: Failed"`, ""))
+	cfg.LogDir = t.TempDir()
+	if err := newPool(cfg, gh).once(t.Context(), "loud", 0); err != nil {
+		t.Fatal(err)
+	}
+	runs, _ := recentRuns(cfg.LogDir, 1)
+	if len(runs) != 1 || runs[0].Result != "Failed" {
+		t.Fatalf("the runs are %+v", runs)
+	}
+	if fi, err := os.Stat(filepath.Join(cfg.LogDir, runs[0].Log)); err != nil || fi.Size() < maxOutput || fi.Size() > maxOutput*11/10 {
+		t.Errorf("the log has %d bytes, %v", fi.Size(), err)
+	}
+}
+
+func TestNoJobIsAFailure(t *testing.T) {
+	gh := newGitHub(t, &fakeGitHub{})
+	if err := newPool(testConfig(writeScript(t, "exit 0", "exit 0")), gh).once(t.Context(), "idle", 0); err != errNoJob {
+		t.Errorf("a runner that took no job gave %v, want %v", err, errNoJob)
+	}
+}
+
+func TestPrintable(t *testing.T) {
+	if got := printable("\x1b[31mred\x1b[0m\tand\x07 \x1b]0;title\r"); got != "red\tand ]0;title" {
+		t.Errorf("got %q", got)
 	}
 }
 
@@ -166,7 +202,7 @@ func TestBootTimeout(t *testing.T) {
 		t.Errorf("a machine that never started gave %v, want %v", err, errBoot)
 	}
 
-	cfg.Run = writeScript(t, "echo Listening for Jobs; sleep 1", `"Listening for Jobs"; Start-Sleep 1`)
+	cfg.Run = writeScript(t, "echo Listening for Jobs; echo Running job: test; sleep 1", `"Listening for Jobs"; "Running job: test"; Start-Sleep 1`)
 	cfg.Boot = 20 * time.Second
 	if err := newPool(cfg, gh).once(t.Context(), "fine", 0); err != nil {
 		t.Errorf("a machine that started gave %v", err)
@@ -231,7 +267,7 @@ func TestRunRecord(t *testing.T) {
 		"::testpilot:: REPOSITORY=acme/api",
 		"::testpilot:: RUN_ID=42",
 		"::testpilot:: SERVER_URL=https://github.com",
-		"::testpilot:: WORKFLOW=CI\x1b build",
+		printable("::testpilot:: WORKFLOW=CI\x1b build"),
 		"::testpilot:: SECRET=ignored",
 		"Running job: test",
 		"::testpilot:: REPOSITORY=evil/spoof",
@@ -255,8 +291,8 @@ func TestRunRecord(t *testing.T) {
 func TestRunLog(t *testing.T) {
 	gh := newGitHub(t, &fakeGitHub{})
 	cfg := testConfig(writeScript(t,
-		`echo "Listening for Jobs"; echo "::testpilot:: REPOSITORY=acme/api"; echo "::testpilot:: RUN_ID=42"; echo "::testpilot:: RUN_ATTEMPT=1"; echo "boot noise" >&2; echo "Job test completed with result: Succeeded"`,
-		`"Listening for Jobs"; "::testpilot:: REPOSITORY=acme/api"; "::testpilot:: RUN_ID=42"; "::testpilot:: RUN_ATTEMPT=1"; [Console]::Error.WriteLine("boot noise"); "Job test completed with result: Succeeded"`))
+		`echo "Listening for Jobs"; echo "Running job: test"; echo "::testpilot:: REPOSITORY=acme/api"; echo "::testpilot:: RUN_ID=42"; echo "::testpilot:: RUN_ATTEMPT=1"; echo "boot noise" >&2; echo "Job test completed with result: Succeeded"`,
+		`"Listening for Jobs"; "Running job: test"; "::testpilot:: REPOSITORY=acme/api"; "::testpilot:: RUN_ID=42"; "::testpilot:: RUN_ATTEMPT=1"; [Console]::Error.WriteLine("boot noise"); "Job test completed with result: Succeeded"`))
 	cfg.LogDir = t.TempDir()
 
 	if err := newPool(cfg, gh).once(t.Context(), "srv-a-linux-0-abc", 0); err != nil {
@@ -337,14 +373,90 @@ func TestCheck(t *testing.T) {
 
 func TestQueueTime(t *testing.T) {
 	gh := newGitHub(t, &fakeGitHub{})
-	wait, err := gh.QueueTime(t.Context(), "acme/api", "42", "1", "srv-a-linux-0-abc")
+	wait, err := gh.QueueTime(t.Context(), record{Repository: "acme/api", RunID: "42", RunAttempt: "1", Runner: "srv-a-linux-0-abc"})
 	if err != nil || wait != 304*time.Second {
 		t.Errorf("QueueTime = %v, %v, want 5m4s", wait, err)
 	}
 	for _, c := range [][3]string{{"acme/api", "42", "other"}, {"evil/api", "42", "srv-a-linux-0-abc"}, {"acme/api", "../1", "srv-a-linux-0-abc"}} {
-		if _, err := gh.QueueTime(t.Context(), c[0], c[1], "1", c[2]); err == nil {
+		if _, err := gh.QueueTime(t.Context(), record{Repository: c[0], RunID: c[1], RunAttempt: "1", Runner: c[2]}); err == nil {
 			t.Errorf("QueueTime accepted %v", c)
 		}
+	}
+}
+
+func TestWhy(t *testing.T) {
+	gh := newGitHub(t, &fakeGitHub{})
+	dir := t.TempDir()
+	key := filepath.Join(dir, "app.pem")
+	os.WriteFile(key, pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(gh.Key)}), 0o600)
+	vars := map[string]string{"GITHUB_API": gh.API, "GITHUB_TARGET": "acme", "GITHUB_APP_ID": "1",
+		"GITHUB_INSTALLATION_ID": "42", "GITHUB_APP_KEY": key, "LOG_DIR": dir}
+
+	os.Mkdir(filepath.Join(dir, "2026-12-09"), 0o700)
+	os.WriteFile(filepath.Join(dir, "2026-12-09", "runs.jsonl"), []byte(`
+{"runner":"srv-a-linux-0-abc","pool":"linux","result":"Failed","repository":"acme/api","run_id":"42","run_attempt":"1"}
+{"runner":"srv-a-linux-0-def","pool":"linux","result":"Succeeded"}
+{"runner":"srv-a-vm-0-abc","pool":"vm","error":"it broke","log":"vm.log"}
+`), 0o600)
+	os.WriteFile(filepath.Join(dir, "vm.log"), []byte("the runner said\n"), 0o600)
+
+	for _, c := range []struct{ pool, name, runner, log string }{
+		{"", "", "srv-a-vm-0-abc", "the runner said"},
+		{"linux", "", "srv-a-linux-0-abc", "setting up|went wrong|##[error]exit code 1"},
+		{"", "srv-a-linux-0-abc", "srv-a-linux-0-abc", "setting up|went wrong|##[error]exit code 1"},
+	} {
+		vars["POOL"] = c.pool
+		rec, err := findRun(vars, c.name, record.failed)
+		if err != nil || rec.Runner != c.runner {
+			t.Errorf("findRun %+v gave %q, %v", c, rec.Runner, err)
+		}
+		if got := strings.Join(lastLines(jobLog(vars, rec), 30), "|"); got != c.log {
+			t.Errorf("the log of %s is %q, want %q", c.runner, got, c.log)
+		}
+	}
+	if _, err := findRun(vars, "nobody", record.failed); err == nil {
+		t.Error("found a run by a runner that does not exist")
+	}
+	if got := lastLines("a\nb\nc\n", 2); !slices.Equal(got, []string{"b", "c"}) {
+		t.Errorf("the last two lines are %q", got)
+	}
+}
+
+// A backend knows that a job failed by what its runner prints.
+func TestPassing(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the backends need bash")
+	}
+	for out, want := range map[string]int{
+		"Job test completed with result: Succeeded":   0,
+		"Job test completed with result: Failed\nbye": 99,
+		strings.Repeat("x", 4095):                     0,
+	} {
+		cmd := exec.Command("bash", "-c", ". backends/lib.sh; passing")
+		cmd.Stdin = strings.NewReader(out + "\n")
+		got, _ := cmd.Output()
+		if cmd.ProcessState.ExitCode() != want || string(got) != out+"\n" {
+			t.Errorf("%q gave %d and %q, want %d", out, cmd.ProcessState.ExitCode(), got, want)
+		}
+	}
+}
+
+// testpilot open runs the backend of a machine that was kept.
+func TestOpen(t *testing.T) {
+	t.Chdir(t.TempDir())
+	run := writeScript(t, `echo "$1 $TESTPILOT_NAME $TESTPILOT_SLOT" > opened`,
+		`"$($args[0]) $env:TESTPILOT_NAME $env:TESTPILOT_SLOT" | Set-Content -Encoding ascii opened`)
+	os.WriteFile("p.env", []byte("SERVICE="+run+"\nPOOL=linux\nLABELS=x\nSIZE=3\nRUN="+run+"\n"), 0o600)
+	if err := openKept([]string{"p.env"}); err == nil {
+		t.Error("opened a machine when none was kept")
+	}
+	os.MkdirAll("logs/2026-12-09", 0o700)
+	os.WriteFile("logs/2026-12-09/runs.jsonl", []byte(`{"runner":"srv-a-linux-0-abc","pool":"linux","kept":"yes"}`), 0o600)
+	if err := openKept([]string{"p.env"}); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile("opened"); strings.TrimSpace(string(got)) != "open srv-a-linux-0-abc 3" {
+		t.Errorf("the backend was run with %q", got)
 	}
 }
 
@@ -443,17 +555,17 @@ func TestServiceScript(t *testing.T) {
 	dir := t.TempDir()
 	calls, machine := filepath.Join(dir, "calls"), filepath.Join(dir, "machine")
 	path := writeScript(t,
-		`echo "$1 $TESTPILOT_NAME labels=$TESTPILOT_LABELS key=$TESTPILOT_KEY $SERVICE_TOKEN" >> `+calls+`
+		`echo "$1 $TESTPILOT_NAME labels=$TESTPILOT_LABELS key=$TESTPILOT_KEY gone=$TESTPILOT_GONE $SERVICE_TOKEN" >> `+calls+`
 		[ "$1" = stop ] && [ "$IMAGE" = busy ] && { echo "the runner is busy" >&2; exit 1; }
 		[ "$1" = stop ] || echo "one job key"`,
-		`"$($args[0]) $env:TESTPILOT_NAME labels=$env:TESTPILOT_LABELS key=$env:TESTPILOT_KEY $env:SERVICE_TOKEN" | Add-Content -Encoding ascii '`+calls+`'
+		`"$($args[0]) $env:TESTPILOT_NAME labels=$env:TESTPILOT_LABELS key=$env:TESTPILOT_KEY gone=$env:TESTPILOT_GONE $env:SERVICE_TOKEN" | Add-Content -Encoding ascii '`+calls+`'
 		if ($args[0] -eq 'stop' -and $env:IMAGE -eq 'busy') { [Console]::Error.WriteLine('the runner is busy'); exit 1 }
 		if ($args[0] -ne 'stop') { 'one job key' }`)
 	t.Setenv("SERVICE_SECRET", "leaked")
 	vars := map[string]string{
 		"SERVICE": path, "SERVICE_TOKEN": "s3cret", "POOL": "linux", "LABELS": "linux", "LOG_DIR": "off",
-		"RUN": writeScript(t, `echo "$TESTPILOT_KEY [$SERVICE_TOKEN$SERVICE_SECRET]" > `+machine,
-			`"$env:TESTPILOT_KEY [$env:SERVICE_TOKEN$env:SERVICE_SECRET]" | Set-Content -Encoding ascii '`+machine+`'`),
+		"RUN": writeScript(t, `echo "Running job: test"; echo "$TESTPILOT_KEY [$SERVICE_TOKEN$SERVICE_SECRET]" > `+machine,
+			`"Running job: test"; "$env:TESTPILOT_KEY [$env:SERVICE_TOKEN$env:SERVICE_SECRET]" | Set-Content -Encoding ascii '`+machine+`'`),
 	}
 	cfg, svc, err := load(vars)
 	if err != nil {
@@ -464,7 +576,7 @@ func TestServiceScript(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, _ := os.ReadFile(calls)
-	want := "start srv-a-linux-0-abc labels=self-hosted,linux key= s3cret\nstop srv-a-linux-0-abc labels= key=one job key s3cret"
+	want := "start srv-a-linux-0-abc labels=self-hosted,linux key= gone= s3cret\nstop srv-a-linux-0-abc labels= key=one job key gone=yes s3cret"
 	if got := strings.TrimSpace(strings.ReplaceAll(string(got), "\r", "")); got != want {
 		t.Errorf("the service saw\n%s\nwant\n%s", got, want)
 	}
@@ -479,12 +591,13 @@ func TestServiceScript(t *testing.T) {
 	}
 }
 
-// fakeService answers as Forgejo does, and as http.sh expects.
+// fakeService answers as Forgejo and GitLab do, and as http.sh expects.
 func fakeService(t *testing.T) (url string, busy *atomic.Bool) {
 	busy = new(atomic.Bool)
 	var gone atomic.Bool
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if a := r.Header.Get("Authorization"); a != "Bearer s3cret" && a != "token s3cret" {
+		a := cmp.Or(r.Header.Get("Authorization"), r.Header.Get("PRIVATE-TOKEN"))
+		if a != "Bearer s3cret" && a != "token s3cret" && a != "s3cret" {
 			http.Error(w, "bad token", http.StatusUnauthorized)
 			return
 		}
@@ -500,13 +613,19 @@ func fakeService(t *testing.T) (url string, busy *atomic.Bool) {
 				t.Errorf("Forgejo was sent %+v", body)
 			}
 			io.WriteString(w, `{"id": 7, "uuid": "u-u", "token": "tok"}`)
+		case r.Method == "POST" && r.URL.Path == "/api/v4/user/runners":
+			if r.FormValue("group_id") != "7" || r.FormValue("paused") == "" && r.FormValue("tag_list") != "self-hosted,my label" {
+				t.Errorf("GitLab was sent %v", r.Form)
+			}
+			gone.Store(false)
+			io.WriteString(w, `{"id": 7, "token": "tok"}`)
 		case r.Method == "POST":
 			io.WriteString(w, "key "+r.FormValue("name")+" "+r.FormValue("labels")+"\n")
 		case gone.Load() && r.URL.Path != "/runners" && !strings.HasSuffix(r.URL.Path, "/actions/runners"):
 			http.NotFound(w, r)
 		case r.Method == "DELETE":
-			if busy.Load() && forgejo {
-				t.Error("a busy Forgejo runner was deleted")
+			if busy.Load() && r.URL.Path != "/runners/srv-a-linux-0-abc" {
+				t.Error("a busy runner was deleted")
 			}
 			if busy.Load() {
 				http.Error(w, "busy", http.StatusConflict)
@@ -515,9 +634,9 @@ func fakeService(t *testing.T) (url string, busy *atomic.Bool) {
 			gone.Store(true)
 			w.WriteHeader(http.StatusNoContent)
 		case busy.Load():
-			io.WriteString(w, `{"status": "active"}`)
+			io.WriteString(w, `{"status": "active", "job_execution_status": "active"}`)
 		default:
-			io.WriteString(w, `{"status": "idle"}`)
+			io.WriteString(w, `{"status": "idle", "job_execution_status": "idle"}`)
 		}
 	}))
 	t.Cleanup(srv.Close)
@@ -532,14 +651,16 @@ func TestServices(t *testing.T) {
 	keys := map[string]string{
 		"http.sh":    "key srv-a-linux-0-abc self-hosted,my label",
 		"forgejo.sh": "7 u-u tok URL self-hosted my label",
+		"gitlab.sh":  "7 tok URL",
 	}
+	scopes := map[string]string{"forgejo.sh": "orgs/acme", "gitlab.sh": "groups/7"}
 	paths, _ := filepath.Glob("services/*.sh")
 	if len(paths) != len(keys) {
 		t.Errorf("services holds %v, and only %d of them are tested", paths, len(keys))
 	}
 	for _, path := range paths {
 		url, busy := fakeService(t)
-		s := script{path, []string{"SERVICE_URL=" + url + "/", "SERVICE_TOKEN=s3cret", "SERVICE_SCOPE=orgs/acme"}}
+		s := script{path, []string{"SERVICE_URL=" + url + "/", "SERVICE_TOKEN=s3cret", "SERVICE_SCOPE=" + scopes[filepath.Base(path)]}}
 		ctx := t.Context()
 
 		r, err := s.Start(ctx, "srv-a-linux-0-abc", []string{"self-hosted", "my label"})

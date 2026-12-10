@@ -8,6 +8,8 @@ fresh container or virtual machine, which is deleted when the job ends.
     testpilot status [file...]       show what each runner is doing
     testpilot drain file...          finish the running jobs, then stop
     testpilot runs [n] [file...]     show the last n runs, or 20
+    testpilot why [runner] [file...]   show why the last job failed
+    testpilot open [runner] file...    look around in a machine it kept
     testpilot help topic             read about a topic
 
 A pool is a set of runners that are all alike. Its settings come from
@@ -24,7 +26,7 @@ The topics are
 
     setup      install Testpilot and connect GitHub
     backends   choose what jobs run on
-    services   use Forgejo or your own git service
+    services   use GitLab, Forgejo or your own git service
     images     prepare machines, and test on phones
     labels     choose which jobs a pool gets
     logs       see what ran

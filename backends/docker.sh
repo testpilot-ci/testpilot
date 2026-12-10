@@ -1,25 +1,40 @@
 #!/usr/bin/env bash
 # Runs one job in a throwaway Linux container.
 # Settings are IMAGE, CPUS (2), MEMORY (4g), FIRST_CPU (0), NETWORK (testpilot),
-# DOCKER_ARGS, and SHARE, a folder that jobs find at /share.
+# DOCKER_ARGS, SHARE, a folder that jobs find at /share, and KEEP, how many
+# containers with failed jobs to keep.
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"
 : "${IMAGE:?set IMAGE to a runner image, such as testpilot/runner-linux}"
+kept=testpilot/kept:$TESTPILOT_NAME
+
+# Each slot has cores of its own, or shares them all if there are too few.
+cpus=${CPUS:-2}
+args=(--network "${NETWORK:-testpilot}" --init --cpus "$cpus" --memory "${MEMORY:-4g}" --pids-limit 8192 --log-driver none)
+mine=$(cores "$cpus") && args+=(--cpuset-cpus "$mine")
+[ -z "${SHARE:-}" ] || args+=(-v "$SHARE:/share")
+
+# testpilot open wants a shell in a container that was kept.
+if [ "${1:-}" = open ]; then
+  # shellcheck disable=SC2086
+  exec docker run --rm -it "${args[@]}" ${DOCKER_ARGS:-} --entrypoint bash "$kept"
+fi
 
 trap 'docker rm -f "$TESTPILOT_NAME" >/dev/null 2>&1 || true' EXIT
 trap 'exit 143' TERM INT
 
-# Each slot has cores of its own, or shares them all if there are too few.
-cpus=${CPUS:-2}
-args=(--cpus "$cpus")
-mine=$(cores "$cpus") && args=(--cpuset-cpus "$mine")
-[ -z "${SHARE:-}" ] || args+=(-v "$SHARE:/share")
-
 echo "::testpilot:: IMAGE_ID=$(docker image inspect -f '{{.Id}}' "$IMAGE" 2>/dev/null)"
 
 # shellcheck disable=SC2086
-docker run --rm --name "$TESTPILOT_NAME" \
-  --network "${NETWORK:-testpilot}" \
-  --init "${args[@]}" --memory "${MEMORY:-4g}" --pids-limit 8192 \
-  -e TESTPILOT_KEY ${DOCKER_ARGS:-} "$IMAGE" &
-wait $!
+docker run --name "$TESTPILOT_NAME" "${args[@]}" -e TESTPILOT_KEY ${DOCKER_ARGS:-} "$IMAGE" | passing &
+rc=0
+wait $! || rc=$?
+[ "$rc" = 99 ] || exit "$rc"
+
+# The job failed. Keep its container as an image, and drop the oldest.
+if [ "${KEEP:-0}" -gt 0 ]; then
+  docker commit --change "LABEL testpilot.pool=$POOL" --change 'ENV TESTPILOT_KEY=' "$TESTPILOT_NAME" "$kept" >/dev/null
+  echo "::testpilot:: KEPT=yes"
+  docker images --filter "label=testpilot.pool=$POOL" --format '{{.Repository}}:{{.Tag}}' testpilot/kept |
+    tail -n "+$((KEEP + 1))" | while read -r old; do docker rmi "$old" >/dev/null || true; done
+fi

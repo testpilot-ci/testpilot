@@ -8,7 +8,7 @@ GUEST_CMD="${GUEST_CMD:-start-runner}"
 # Each guest is a fresh clone of our own image on a private address, so
 # there is no host key worth remembering.
 ssh_opts=(-i "$SSH_KEY" -o IdentitiesOnly=yes -o StrictHostKeyChecking=no
-  -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=5
+  -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=60
   -o ServerAliveInterval=30 -o BatchMode=yes)
 
 # cores prints a slot's own share of the cores, so that a job sees the right
@@ -50,14 +50,33 @@ qemu_machine() {
   machine+=("${cpu[@]}")
 }
 
-# guest_run waits for the guest's sshd, then runs one job. Testpilot stops a
-# guest that takes longer than BOOT_TIMEOUT. The runner configuration goes
-# over standard input so that it never shows up in ps.
-guest_run() {
-  local host=$1 port=$2 pid=$3
-  until ssh "${ssh_opts[@]}" -p "$port" "$GUEST_USER@$host" exit 0 </dev/null 2>/dev/null; do
-    kill -0 "$pid" 2>/dev/null || { echo "the VM exited while booting" >&2; return 1; }
-    sleep 3
+# guest runs a command in the guest at $host and $port, which the backend
+# sets. It has $patience seconds to connect, or a minute. The first value ssh
+# gets is the one it uses.
+guest() { ssh ${patience:+-o ConnectTimeout="$patience"} "${ssh_opts[@]}" -p "$port" "$GUEST_USER@$host" "$@"; }
+
+# guest_wait waits for the guest's sshd, as long as the process $1 lives. If
+# that is gone, whatever answered is some other machine. Testpilot stops a
+# guest that takes longer than BOOT_TIMEOUT.
+guest_wait() {
+  local up= patience=${patience:-5}
+  while [ -z "$up" ]; do
+    if guest exit 0 </dev/null 2>/dev/null; then up=yes; else sleep 0.2; fi
+    kill -0 "$1" 2>/dev/null || { echo "the VM exited while booting" >&2; return 1; }
   done
-  printf '%s\n' "$TESTPILOT_KEY" | ssh "${ssh_opts[@]}" -p "$port" "$GUEST_USER@$host" "$GUEST_CMD"
+}
+
+# guest_run runs one job. The runner configuration goes over standard input
+# so that it never shows up in ps.
+guest_run() { printf '%s\n' "$TESTPILOT_KEY" | guest "$GUEST_CMD" | passing; }
+
+# passing copies a job's output, and fails with 99 if the job did. It takes
+# long lines in pieces, as a job could make one that fills the memory.
+passing() {
+  local line rc=0
+  while IFS= read -r -n 4096 line || [ -n "$line" ]; do
+    printf '%s\n' "$line"
+    case $line in *"completed with result: Failed"*) rc=99 ;; esac
+  done
+  return "$rc"
 }

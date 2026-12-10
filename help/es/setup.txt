@@ -1,5 +1,5 @@
-Necesitas una GitHub App, una máquina y un grupo. Para Forgejo o tu
-propio servicio git, empieza por testpilot help services.
+Necesitas una GitHub App, una máquina y un grupo. Para GitLab,
+Forgejo o tu propio servicio git, empieza por testpilot help services.
 
 La GitHub App
 
@@ -7,7 +7,7 @@ La GitHub App
        el webhook desactivado.
     2. Dale el permiso de organización Self-hosted runners, de lectura y
        escritura. Añade el permiso de repositorio Actions, de lectura, para
-       ver cuánto esperan las tareas.
+       ver cuánto esperan las tareas y por qué fallan.
     3. Genera una clave privada para cada máquina.
     4. Instala la App en tu organización. El ID de instalación está al final
        de la dirección de esa página.
@@ -50,7 +50,9 @@ Mac
 
 Ejecuta esto en la carpeta que descargaste.
 
-    brew install openai/tools/tart qemu
+    brew install openai/tools/tart openai/tools/softnet qemu
+    sudo chown root "$(realpath "$(which softnet)")"
+    sudo chmod u+s "$(realpath "$(which softnet)")"
     sudo install -m 755 testpilot /usr/local/bin/
     sudo mkdir -p /usr/local/opt/testpilot /usr/local/etc/testpilot/pools /usr/local/var/testpilot
     sudo chown -R "$USER" /usr/local/opt/testpilot /usr/local/etc/testpilot /usr/local/var/testpilot

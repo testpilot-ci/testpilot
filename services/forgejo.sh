@@ -23,7 +23,7 @@ case ${1:-} in
     status=${out##*$'\n'}
     [ "$status" = 404 ] && exit 0
     [ "$status" = 200 ] || { echo "Forgejo answered $status" >&2; exit 1; }
-    if jq -e '.status == "active"' <<<"${out%$'\n'*}" >/dev/null; then echo "the runner is busy" >&2; exit 1; fi
+    if [ -z "${TESTPILOT_GONE:-}" ] && jq -e '.status == "active"' <<<"${out%$'\n'*}" >/dev/null; then echo "the runner is busy" >&2; exit 1; fi
     call -f -X DELETE "$runner" ;;
   check) call -f -o /dev/null "$runners"; echo "Forgejo lets us manage runners for $SERVICE_SCOPE." ;;
   *) echo "usage: forgejo.sh start|stop|check" >&2; exit 2 ;;

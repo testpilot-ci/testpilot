@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# Runs exactly one GitLab job, with the line services/gitlab.sh made, from
+# TESTPILOT_KEY or standard input.
+set -euo pipefail
+key=${TESTPILOT_KEY:-}
+[ -n "$key" ] || read -r key
+unset TESTPILOT_KEY
+read -r _ token url <<<"$key"
+
+cd "$(mktemp -d)"
+(umask 077; cat > config.toml <<END
+[[runners]]
+  name = "testpilot"
+  url = "$url"
+  token = "$token"
+  executor = "shell"
+  shell = "bash"
+END
+)
+
+# The run log looks for the lines that GitHub's runner prints.
+gitlab-runner --log-format text run-single --config config.toml --runner testpilot --max-builds 1 2>&1 |
+  while IFS= read -r line; do
+    echo "$line"
+    case $line in
+      *'msg="Starting runner for '*) echo "Listening for Jobs" ;;
+      *'msg="Checking for jobs... received"'*)
+        repo=${line#*repo_url=\"$url/}
+        job=$(sed -E 's/.* job_name=("([^"]*)"|([^ ]*)).*/\2\3/' <<<"$line")
+        echo "::testpilot:: REPOSITORY=${repo%%.git\"*}"
+        echo "::testpilot:: JOB=$job"
+        echo "Running job: $job" ;;
+      *'msg="Job succeeded"'*) echo "Job completed with result: Succeeded" ;;
+      *'msg="Job failed'*) echo "Job completed with result: Failed" ;;
+    esac
+  done

@@ -35,6 +35,39 @@ para máquinas virtuales. Haz que cron borre los antiguos.
 
     0 4 * * * find /srv/share -mindepth 1 -mtime +7 -delete
 
+Tareas que fallan
+
+testpilot why muestra qué salió mal en la última tarea que falló. Para
+conservar también las máquinas de esas tareas, indica cuántas en la
+configuración del grupo.
+
+    KEEP=3
+
+Después, testpilot open abre una terminal en una copia de una de ellas.
+Cada copia tiene los archivos tal como los dejó la tarea, pero no sus
+programas en marcha.
+
+    testpilot why host.env pools/linux.env
+    testpilot open host.env pools/linux.env
+
+Ejecútalos con el usuario de Testpilot. Una máquina conservada puede
+contener los secretos de la tarea, y ocupa espacio en disco hasta que
+otras más nuevas la reemplazan. Con qemu.sh, un DISK nuevo inutiliza las
+antiguas. hyperv.ps1 no conserva ninguna. Un Mac solo puede abrir una
+máquina macOS mientras ejecuta menos de dos.
+
+Inicio instantáneo
+
+En Linux, qemu.sh puede iniciar una máquina en unos dos segundos al
+reanudar una guardada.
+
+    INSTANT=on
+
+El grupo guarda una máquina en LOG_DIR la primera vez, y de nuevo cuando
+cambia DISK. La imagen debe ser Linux, del mismo tipo que la máquina
+anfitriona, con python3 y un usuario que pueda usar sudo. Las de
+build-qemu.sh lo son.
+
 Máquinas Arm
 
 Con qemu.sh, una máquina puede ejecutar otras de distinto tipo, aunque
@@ -65,3 +98,9 @@ Windows se cierra al instante.
 Para registrar qué imagen usó, imprime una línea como esta.
 
     ::testpilot:: IMAGE_ID=sha256:1234
+
+Para conservar la máquina de una tarea que falló, imprime esta línea.
+Cuando quieras una terminal en ella, Testpilot ejecuta el backend con la
+palabra open y el mismo TESTPILOT_NAME.
+
+    ::testpilot:: KEPT=yes

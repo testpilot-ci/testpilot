@@ -13,7 +13,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode"
 )
 
 const stamp = "2006-01-02T15:04:05.000Z07:00"
@@ -60,6 +59,7 @@ type record struct {
 	JobMS      int64    `json:"job_ms,omitempty"`
 	TotalMS    int64    `json:"total_ms"`
 	Expired    bool     `json:"expired"`
+	Kept       string   `json:"kept,omitempty"` // set if the machine was kept
 	Error      string   `json:"error,omitempty"`
 	Log        string   `json:"log,omitempty"`
 }
@@ -82,15 +82,7 @@ func (r *run) line(s string) {
 	now := time.Now()
 	if _, kv, ok := strings.Cut(s, "::testpilot:: "); ok {
 		key, val, _ := strings.Cut(kv, "=")
-		// It comes from the job, so nothing in it may reach a terminal as a
-		// command.
-		val = strings.TrimSpace(strings.Map(func(c rune) rune {
-			if unicode.IsPrint(c) {
-				return c
-			}
-			return -1
-		}, val))
-		val = val[:min(len(val), 256)]
+		val = short(val)
 		// The hook runs before the job's first step, so the first value is
 		// the one to trust.
 		if f := r.jobField(strings.TrimSpace(key)); f != nil && *f == "" {
@@ -106,8 +98,14 @@ func (r *run) line(s string) {
 	case r.jobEnd.IsZero() && strings.Contains(s, "completed with result:"):
 		r.jobEnd = now
 		_, result, _ := strings.Cut(s, "completed with result:")
-		r.Result = strings.TrimSpace(result)
+		r.Result = short(result)
 	}
+}
+
+// short keeps a value from the job from getting out of hand.
+func short(s string) string {
+	s = strings.TrimSpace(s)
+	return s[:min(len(s), 256)]
 }
 
 // slot is what the runner is doing now.
@@ -145,6 +143,8 @@ func (r *run) jobField(key string) *string {
 		return &r.Event
 	case "SERVER_URL":
 		return &r.serverURL
+	case "KEPT":
+		return &r.Kept
 	case "IMAGE_ID":
 		return &r.ImageID
 	}
@@ -173,6 +173,8 @@ func (r *run) finish(err error, expired bool) record {
 	}
 	return rec
 }
+
+func (r record) failed() bool { return r.Error != "" || r.Result == "Failed" }
 
 // A runLog keeps one runner's output in LOG_DIR/<day>/<runner>.log and adds
 // its record to runs.jsonl in the same folder. A nil runLog does nothing,

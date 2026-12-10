@@ -26,8 +26,8 @@ import (
 )
 
 // GitHub speaks to the GitHub API as an App. It knows just enough to create,
-// count and delete runners, and to see how long their jobs waited. Target is
-// an organization, or owner/repo for a personal account.
+// count and delete runners, and to look at the jobs they ran. Target is an
+// organization, or owner/repo for a personal account.
 type GitHub struct {
 	API       string
 	Target    string
@@ -67,37 +67,59 @@ func (g *GitHub) Start(ctx context.Context, name string, labels []string) (runne
 	return runner{name: name, id: out.Runner.ID, key: out.JIT}, nil
 }
 
-// QueueTime returns how long a job waited before the named runner took it. It
-// needs the App to have the Actions permission. The run's details come from
-// the job itself, so only the target's own repositories are looked up.
-func (g *GitHub) QueueTime(ctx context.Context, repo, runID, attempt, runner string) (time.Duration, error) {
-	owner, name, _ := strings.Cut(repo, "/")
+// A job is GitHub's record of one.
+type job struct {
+	ID         int64     `json:"id"`
+	RunnerName string    `json:"runner_name"`
+	CreatedAt  time.Time `json:"created_at"`
+	StartedAt  time.Time `json:"started_at"`
+}
+
+// QueueTime returns how long a job waited before its runner took it.
+func (g *GitHub) QueueTime(ctx context.Context, rec record) (time.Duration, error) {
+	j, err := g.job(ctx, rec)
+	return max(0, j.StartedAt.Sub(j.CreatedAt)), err
+}
+
+// JobLog returns everything a job printed.
+func (g *GitHub) JobLog(ctx context.Context, rec record) (string, error) {
+	j, err := g.job(ctx, rec)
+	if err != nil {
+		return "", err
+	}
+	owner, name, _ := strings.Cut(rec.Repository, "/")
+	var text string
+	_, err = g.call(ctx, "GET", fmt.Sprintf("/repos/%s/%s/actions/jobs/%d/logs", owner, url.PathEscape(name), j.ID), nil, &text)
+	return text, err
+}
+
+// job finds the job a runner ran. It needs the App to have the Actions
+// permission. The run's details come from the job itself, so only the
+// target's own repositories are looked up.
+func (g *GitHub) job(ctx context.Context, rec record) (job, error) {
+	owner, name, _ := strings.Cut(rec.Repository, "/")
 	target, _, _ := strings.Cut(g.Target, "/")
-	id, err1 := strconv.ParseInt(runID, 10, 64)
-	try, err2 := strconv.Atoi(attempt)
+	id, err1 := strconv.ParseInt(rec.RunID, 10, 64)
+	try, err2 := strconv.Atoi(rec.RunAttempt)
 	if !strings.EqualFold(owner, target) || err1 != nil || err2 != nil {
-		return 0, errors.New("the job did not name its run")
+		return job{}, errors.New("the job did not name its run")
 	}
 	var out struct {
-		Jobs []struct {
-			RunnerName string    `json:"runner_name"`
-			CreatedAt  time.Time `json:"created_at"`
-			StartedAt  time.Time `json:"started_at"`
-		} `json:"jobs"`
+		Jobs []job `json:"jobs"`
 	}
 	for page := 1; page == 1 || len(out.Jobs) == 100; page++ {
 		out.Jobs = nil
 		path := fmt.Sprintf("/repos/%s/%s/actions/runs/%d/attempts/%d/jobs?per_page=100&page=%d", owner, url.PathEscape(name), id, try, page)
 		if _, err := g.call(ctx, "GET", path, nil, &out); err != nil {
-			return 0, err
+			return job{}, err
 		}
 		for _, j := range out.Jobs {
-			if j.RunnerName == runner {
-				return max(0, j.StartedAt.Sub(j.CreatedAt)), nil
+			if j.RunnerName == rec.Runner {
+				return j, nil
 			}
 		}
 	}
-	return 0, errors.New("the run has no job for this runner")
+	return job{}, errors.New("the run has no job for this runner")
 }
 
 // Stop removes a runner. GitHub refuses if it is running a job.
@@ -203,6 +225,12 @@ func (g *GitHub) do(ctx context.Context, method, path, auth string, body, out an
 	if resp.StatusCode >= 300 {
 		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
 		return resp.StatusCode, fmt.Errorf("%s %s: %s: %s", method, path, resp.Status, bytes.TrimSpace(msg))
+	}
+	// GitHub sends logs as text, and everything else as JSON.
+	if text, ok := out.(*string); ok {
+		b, err := io.ReadAll(resp.Body)
+		*text = string(b)
+		return resp.StatusCode, err
 	}
 	if out != nil {
 		return resp.StatusCode, json.NewDecoder(resp.Body).Decode(out)

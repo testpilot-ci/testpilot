@@ -3,11 +3,20 @@ Testpilot logs every runner in LOG_DIR, with a folder for each day.
     2026-12-09/runs.jsonl                 one record per runner
     2026-12-09/srv-a-linux-0-k3x9q2.log   everything that runner printed
 
-testpilot runs shows the latest. For more, use jq.
+testpilot runs shows the latest, and testpilot why explains one that
+failed. For more, use jq.
 
     cat logs/*/runs.jsonl | jq 'select(.result == "Failed")'
     cat logs/*/runs.jsonl | jq -s 'group_by(.pool) | map({pool: .[0].pool, runs: length})'
     cat logs/*/runs.jsonl | jq -s 'group_by(.pool) | map({pool: .[0].pool, longest_wait: (map(.queue_ms) | max)})'
+
+Dashboards
+
+Testpilot has no dashboard. Its records are lines of JSON, which most
+log tools can read. Run yours as Testpilot's user, as no one else can
+see the files.
+
+The records
 
 Each record says what ran, where, and how it ended. These fields are
 less obvious.
@@ -18,9 +27,11 @@ less obvious.
     job_ms     how long the job ran
     expired    whether it was replaced for sitting idle
     image_id   which build of the image it used
+    kept       set if the machine of a failed job was kept
 
 The machine itself reports which job it ran, so treat the repository,
 the commit and the like as a hint. The rest comes from Testpilot and
 GitHub.
 
-Logs older than LOG_RETENTION are deleted.
+A runner's log stops at 10 MB. Logs older than LOG_RETENTION are
+deleted.

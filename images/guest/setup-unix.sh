@@ -19,7 +19,9 @@ curl -fsSL "https://github.com/actions/runner/releases/download/v${version}/acti
 [ "$os" = linux ] && sudo ~/actions-runner/bin/installdependencies.sh
 grep -qxF "$pubkey" ~/.ssh/authorized_keys 2>/dev/null || echo "$pubkey" >> ~/.ssh/authorized_keys
 chmod 600 ~/.ssh/authorized_keys
+# A job that reaches another machine must not be able to guess its way in.
+printf '%s no\n' PasswordAuthentication KbdInteractiveAuthentication | sudo tee /etc/ssh/sshd_config.d/00-testpilot.conf >/dev/null
 
 sudo mkdir -p /usr/local/bin
-sudo install -m 755 "$here/start-runner" "$here/start-forgejo" "$here/testpilot-job-hook.sh" /usr/local/bin/
+sudo install -m 755 "$here/start-runner" "$here/start-forgejo" "$here/start-gitlab" "$here/testpilot-job-hook.sh" /usr/local/bin/
 echo "Done. Shut the guest down and use its disk as the image."

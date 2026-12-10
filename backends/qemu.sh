@@ -2,41 +2,125 @@
 # Runs one job in a QEMU virtual machine booted from a copy-on-write clone of
 # DISK, which is deleted afterwards. Guests of the host's own ARCH run at full
 # speed, with KVM on Linux and HVF on a Mac, and others are emulated. On Linux,
-# FIRST_CPU gives each slot cores of its own.
+# FIRST_CPU gives each slot cores of its own, if there are enough.
 # Settings are DISK, ARCH (the host's), CPUS (4), FIRST_CPU, MEMORY (8G),
-# BASE_PORT (2200), DISK_IF (virtio), QEMU_BIN, QEMU_ARGS, those in lib.sh, and
-# SHARE, a folder that jobs on Linux find at /share.
+# BASE_PORT (2200), DISK_IF (virtio), QEMU_BIN, QEMU_ARGS, those in lib.sh,
+# SHARE, a folder that jobs on Linux find at /share, KEEP, how many machines
+# with failed jobs to keep, and INSTANT (off), which starts Linux machines by
+# resuming a saved one.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/lib.sh"
 : "${DISK:?set DISK to a base qcow2 image}"
+state=${LOG_DIR:-logs}
+[ "$state" != off ] || KEEP=0 INSTANT=off # they need somewhere to go
+[[ $state = /* ]] || state=$PWD/$state
+kept=$state/kept/$POOL saved=$state/saved/$POOL
 
-port=$(( ${BASE_PORT:-2200} + TESTPILOT_SLOT ))
+host=127.0.0.1 port=$(( ${BASE_PORT:-2200} + TESTPILOT_SLOT ))
 work=$(mktemp -d "${TMPDIR:-/tmp}/testpilot-qemu.XXXXXX")
 qpid=
-trap '[ -n "$qpid" ] && kill "$qpid" 2>/dev/null; wait 2>/dev/null; rm -rf "$work"' EXIT
+trap '[ -z "$qpid" ] || kill "$qpid" 2>/dev/null || true; wait || true; rm -rf "$work"' EXIT
 trap 'exit 143' TERM INT
 
-qemu-img create -q -f qcow2 -F qcow2 -b "$DISK" "$work/disk.qcow2"
+clone() { qemu-img create -q -f qcow2 -F qcow2 -b "$1" "$2"; }
 
+# User-mode networking gives the guest the internet. Only its sshd is
+# reachable from the host, on 127.0.0.1.
 qemu_machine
-if [ -n "${FIRST_CPU:-}" ]; then
-  mine=$(cores "${CPUS:-4}") || { echo "there are too few cores after FIRST_CPU for this slot" >&2; exit 1; }
-  machine=(taskset -c "$mine" "${machine[@]}")
-fi
-
+# shellcheck disable=SC2206
+machine+=(-smp "${CPUS:-4}" -m "${MEMORY:-8G}" -display none
+  -nic "user,model=virtio-net-pci,hostfwd=tcp:$host:$port-:22" ${QEMU_ARGS:-})
 if [ -n "${SHARE:-}" ]; then
   machine+=(-virtfs "local,path=$SHARE,mount_tag=share,security_model=mapped-xattr")
   GUEST_CMD="sudo mkdir -p /share && sudo mount -t 9p -o trans=virtio,msize=262144 share /share && $GUEST_CMD"
 fi
+# A saved machine is only good for ones just like it, whatever their slot.
+like="$(uname -r) $DISK ${DISK_IF:-} ${machine[*]/$port/}"
+if [ -n "${FIRST_CPU:-}" ] && mine=$(cores "${CPUS:-4}"); then machine=(taskset -c "$mine" "${machine[@]}"); fi
+# boot starts the machine on the disk $1.
+boot() { exec "${machine[@]}" -drive "file=$1,if=${DISK_IF:-virtio}" "${@:2}"; }
 
-# User-mode networking gives the guest the internet. Only its sshd is
-# reachable from the host, on 127.0.0.1.
-# shellcheck disable=SC2086
-"${machine[@]}" -smp "${CPUS:-4}" -m "${MEMORY:-8G}" -display none \
-  -drive "file=$work/disk.qcow2,if=${DISK_IF:-virtio}" \
-  -nic "user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:$port-:22" \
-  ${QEMU_ARGS:-} &
-qpid=$!
+# testpilot open wants a shell in a copy of a machine that was kept.
+if [ "${1:-}" = open ]; then
+  old=$kept/$TESTPILOT_NAME
+  [ -f "$old" ] || { echo "that machine is no longer kept" >&2; exit 1; }
+  [ ! "$DISK" -nt "$old.base" ] || { echo "DISK has been rebuilt since, so that machine is lost" >&2; exit 1; }
+  clone "$old" "$work/disk"
+  boot "$work/disk" &
+  qpid=$!
+  guest_wait "$qpid"
+  guest -t || [ $? != 255 ] # which is when ssh itself fails
+  exit
+fi
 
-guest_run 127.0.0.1 "$port" "$qpid"
+# save boots a machine from DISK and saves it, memory and all, unless the one
+# there is already like it. One slot does this while the others wait.
+save() {
+  like="$(stat -c %Y "$DISK") $like"
+  mkdir -p "$state/saved"
+  exec 8>"$saved.lock"
+  flock 8
+  if [ "$(cat "$saved/like" 2>/dev/null)" != "$like" ]; then
+    rm -rf "$saved"
+    mkdir -p "$saved"
+    clone "$DISK" "$saved/disk"
+    mkfifo "$saved/monitor"
+    exec 9<>"$saved/monitor"
+    boot "$saved/disk" -monitor stdio <&9 >/dev/null 8>&- &
+    qpid=$!
+    guest_wait "$qpid"
+    guest 'systemctl is-system-running --wait >/dev/null; sync' </dev/null
+    printf '%s\n' 'migrate_set_parameter max-bandwidth 10G' "migrate \"exec:cat > '$saved/memory'\"" quit >&9
+    wait "$qpid"
+    qpid=
+    exec 9>&-
+    [ -s "$saved/memory" ] || { echo "this machine cannot be saved, so INSTANT will not work" >&2; exit 1; }
+    echo "$like" > "$saved/like"
+  fi
+  exec 8>&-
+}
+
+# Two machines resumed from one have the same clock and the same random
+# numbers to come, so each gets its own before anything else.
+wake='read -r now seed; sudo date -s "@$now" >/dev/null
+echo "$seed" | sudo python3 -c "
+import fcntl, sys
+f = open(\"/dev/urandom\", \"wb\", 0)
+f.write(sys.stdin.buffer.read())
+fcntl.ioctl(f, 0x5207)  # RNDRESEEDCRNG"'
+
+touch -r "$DISK" "$work/base"
+if [ "${INSTANT:-off}" = on ]; then
+  save
+  clone "$saved/disk" "$work/disk"
+  boot "$work/disk" -incoming "exec:cat '$saved/memory'" &
+  qpid=$!
+  # It answers within a second or so.
+  patience=1 guest_wait "$qpid" || { rm -f "$saved/like"; exit 1; }
+  echo "$(date +%s.%N) $(head -c 32 /dev/urandom | base64)" | guest "$wake"
+else
+  clone "$DISK" "$work/disk"
+  boot "$work/disk" &
+  qpid=$!
+  guest_wait "$qpid"
+fi
+
+rc=0
+guest_run || rc=$?
+[ "$rc" = 99 ] || exit "$rc"
+
+# The job failed. Keep its disk, and drop the oldest.
+if [ "${KEEP:-0}" -gt 0 ]; then
+  guest sync </dev/null || true # Windows has no sync
+  kill "$qpid"
+  wait "$qpid" || true
+  qpid=
+  qemu-img rebase -f qcow2 -F qcow2 -b "$DISK" "$work/disk"
+  mkdir -p "$kept"
+  mv "$work/base" "$kept/$TESTPILOT_NAME.base"
+  mv "$work/disk" "$kept/$TESTPILOT_NAME"
+  echo "::testpilot:: KEPT=yes"
+  # shellcheck disable=SC2012
+  ls -t "$kept" | grep -v '\.base$' | tail -n "+$((KEEP + 1))" | while read -r old; do rm -f "$kept/$old" "$kept/$old.base"; done
+fi

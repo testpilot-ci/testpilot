@@ -35,6 +35,35 @@ cron clear out old files.
 
     0 4 * * * find /srv/share -mindepth 1 -mtime +7 -delete
 
+Failed jobs
+
+testpilot why shows what went wrong in the last job that failed. To keep
+the machines of failed jobs too, say how many in the pool's settings.
+
+    KEEP=3
+
+testpilot open then starts a shell in a copy of one. Each copy has the
+files as the job left them, but not its running programs.
+
+    testpilot why host.env pools/linux.env
+    testpilot open host.env pools/linux.env
+
+Run these as Testpilot's own user. A machine that is kept may hold the
+job's secrets, and takes up disk space until newer ones replace it. With
+qemu.sh, a new DISK makes the old ones useless. hyperv.ps1 keeps none.
+A Mac can open a macOS machine only while it runs fewer than two.
+
+Instant start
+
+On Linux, qemu.sh can start a machine in about two seconds by resuming a
+saved one.
+
+    INSTANT=on
+
+The pool saves a machine in LOG_DIR the first time, and again when DISK
+changes. The image must be Linux, of the host's own kind, with python3
+and a user who can use sudo. Those from build-qemu.sh are.
+
 Arm machines
 
 With qemu.sh, a host can run machines of another kind, though slowly.
@@ -64,3 +93,9 @@ killed at once.
 To log which image it used, print a line like this.
 
     ::testpilot:: IMAGE_ID=sha256:1234
+
+To keep the machine of a failed job, print this line. Testpilot then
+runs the backend with the word open, and the same TESTPILOT_NAME, when
+you want a shell in it.
+
+    ::testpilot:: KEPT=yes

@@ -13,6 +13,10 @@ Start-Service sshd
 New-NetFirewallRule -Name sshd -DisplayName "OpenSSH" -Protocol TCP -LocalPort 22 -Action Allow -ErrorAction SilentlyContinue
 # Windows reads administrators' keys from here rather than from ~/.ssh.
 Set-Content -Path C:\ProgramData\ssh\administrators_authorized_keys -Value $PublicKey
+# A job that reaches another machine must not be able to guess its way in.
+# The first line that sets something is the one that counts.
+$config = "C:\ProgramData\ssh\sshd_config"
+Set-Content -Path $config -Encoding ascii -Value (@("PasswordAuthentication no") + (Get-Content $config))
 icacls C:\ProgramData\ssh\administrators_authorized_keys /inheritance:r /grant "Administrators:F" /grant "SYSTEM:F"
 
 New-Item -ItemType Directory -Force C:\actions-runner, C:\testpilot | Out-Null
