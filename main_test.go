@@ -8,6 +8,7 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
+	"fmt"
 	"io"
 	"io/fs"
 	"log/slog"
@@ -405,6 +406,7 @@ func TestCheckRoom(t *testing.T) {
 	defer l.Close()
 	go func() {
 		for c, err := l.Accept(); err == nil; c, err = l.Accept() {
+			fmt.Fscanln(c, new(string))
 			json.NewEncoder(c).Encode([]slot{{Pool: "other", Memory: total / 2}})
 			c.Close()
 		}
