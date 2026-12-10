@@ -43,3 +43,73 @@ Windows with QEMU
     If no script has made the key yet, make it once per host.
 
     ssh-keygen -t ed25519 -N '' -f vm_key
+
+Apple devices
+
+The macOS image that build-tart.sh makes comes with Xcode and its
+simulators, so a job on it only has to name a device.
+
+    - run: xcodebuild test -scheme App -destination 'platform=iOS Simulator,name=iPhone 17'
+
+The simulators cover the iPhone, iPad, Apple Watch, Apple TV and Vision
+Pro. This lists them by name.
+
+    xcrun simctl list devices available
+
+Android
+
+Android runs as an emulator inside a Linux virtual machine, so it needs a
+Linux host with nested virtualization turned on. Save this as android.sh
+and give it to build-qemu.sh.
+
+    #!/bin/bash
+    set -e
+    sudo apt-get update
+    sudo apt-get install -y openjdk-21-jre-headless unzip libpulse0 libnss3 libxkbfile1 libx11-6 libgl1
+    sudo usermod -aG kvm runner
+    mkdir -p ~/android/cmdline-tools && cd ~/android/cmdline-tools
+    repo=https://dl.google.com/android/repository
+    zip=$(curl -fsSL $repo/repository2-3.xml | grep -o 'commandlinetools-linux-[0-9]*_latest.zip' | sort -V | tail -1)
+    curl -fsSL -o tools.zip $repo/$zip && unzip -q tools.zip && mv cmdline-tools latest
+    system='system-images;android-34;default;x86_64'
+    yes | latest/bin/sdkmanager --licenses >/dev/null || true
+    for part in platform-tools emulator "$system"; do
+      latest/bin/sdkmanager "$part" || latest/bin/sdkmanager "$part"
+    done
+    echo no | latest/bin/avdmanager create avd -n phone -k "$system"
+
+For a TV, watch or car, change the system to another from sdkmanager --list.
+Build it, and point DISK at the new file in a pool that uses qemu.sh.
+
+    images/build-qemu.sh vm_key android.qcow2 android.sh
+
+A job starts the phone and waits for it before testing.
+
+    - run: |
+        ~/android/emulator/emulator -avd phone -no-window -no-audio -no-snapshot &
+        until [ "$(~/android/platform-tools/adb shell getprop sys.boot_completed)" = 1 ]; do sleep 2; done
+
+Faster jobs
+
+A fresh machine starts cold, so put the tools and libraries a project needs
+in its image. Here is a Dockerfile for a Rust project.
+
+    FROM testpilot/runner-linux
+    ENV PATH=/home/runner/.cargo/bin:$PATH CARGO_TARGET_DIR=/home/runner/target
+    RUN sudo apt-get update && sudo apt-get install -y build-essential
+    RUN curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal
+    COPY --chown=runner:runner . /home/runner/project
+    RUN cd /home/runner/project && cargo test --locked --no-run
+    RUN rm -rf /home/runner/project
+
+The steps from COPY on run again when the project changes, and Docker keeps
+the earlier ones from last time. Use the same cargo command as your jobs,
+so that they find the libraries already compiled. Set IMAGE in the pool
+file to the new name, and let cron rebuild it every night and delete the
+old one.
+
+    0 4 * * * cd ~/project && git pull -q --ff-only && docker build -q -t project-runner -f ci/Dockerfile . && docker image prune -f
+
+Build only from your main branch, since a pull request could put anything
+in the image. A runner that is already waiting keeps the old image until it
+has taken its job.
