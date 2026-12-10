@@ -49,6 +49,10 @@ func main() {
 		err = showConfig(args)
 	case "runs":
 		err = showRuns(args)
+	case "why":
+		err = showWhy(args)
+	case "open":
+		err = openKept(args)
 	case "status":
 		err = showStatus(args)
 	case "drain":
@@ -131,7 +135,9 @@ func check(args []string) error {
 // pool.
 func bootOne(cfg config, svc service) error {
 	fmt.Println("\nBooting one machine to see its runner connect. This can take a few minutes.")
-	ctx, cancel := context.WithTimeout(context.Background(), cmp.Or(cfg.Boot, cfg.Timeout))
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	ctx, cancel := context.WithTimeout(ctx, cmp.Or(cfg.Boot, cfg.Timeout))
 	defer cancel()
 	name := fmt.Sprintf("%s-%s-%d-check", cfg.Host, cfg.Pool, cfg.Size)
 	reg, err := svc.Start(ctx, name, []string{"self-hosted", "testpilot-check"})
@@ -202,7 +208,7 @@ func showRuns(args []string) error {
 	}
 
 	w := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(w, "WHEN\tHOST\tPOOL\tRESULT\tREPOSITORY\tJOB\tWAITED\tTOOK")
+	fmt.Fprintln(w, "WHEN\tRUNNER\tPOOL\tRESULT\tREPOSITORY\tJOB\tWAITED\tTOOK")
 	for _, r := range runs {
 		when, _ := time.Parse(stamp, r.Time)
 		result := r.Result
@@ -218,7 +224,7 @@ func showRuns(args []string) error {
 		}
 		took := (time.Duration(r.TotalMS) * time.Millisecond).Round(100 * time.Millisecond)
 		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", when.Local().Format("Jan _2 15:04"),
-			r.Host, r.Pool, cmp.Or(result, "-"), cmp.Or(r.Repository, "-"), cmp.Or(r.Job, "-"), waited, took)
+			r.Runner, r.Pool, cmp.Or(result, "-"), cmp.Or(r.Repository, "-"), cmp.Or(r.Job, "-"), waited, took)
 	}
 	return w.Flush()
 }

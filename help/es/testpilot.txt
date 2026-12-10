@@ -9,6 +9,8 @@ cuando termina.
     testpilot status [file...]       ver qué hace cada runner
     testpilot drain file...          terminar las tareas en curso y parar
     testpilot runs [n] [file...]     ver las últimas n ejecuciones, o 20
+    testpilot why [runner] [file...]   ver por qué falló la última tarea
+    testpilot open [runner] file...    explorar una máquina que se conservó
     testpilot help topic             leer sobre un tema
 
 Un grupo es un conjunto de runners iguales. Su configuración viene de
@@ -25,7 +27,7 @@ Los temas son
 
     setup      instalar Testpilot y conectar GitHub
     backends   elegir dónde se ejecutan las tareas
-    services   usar Forgejo o tu propio servicio git
+    services   usar GitLab, Forgejo o tu propio servicio git
     images     preparar máquinas y probar en teléfonos
     labels     elegir qué tareas recibe un grupo
     logs       ver qué se ejecutó

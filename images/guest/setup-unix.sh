@@ -21,5 +21,5 @@ grep -qxF "$pubkey" ~/.ssh/authorized_keys 2>/dev/null || echo "$pubkey" >> ~/.s
 chmod 600 ~/.ssh/authorized_keys
 
 sudo mkdir -p /usr/local/bin
-sudo install -m 755 "$here/start-runner" "$here/start-forgejo" "$here/testpilot-job-hook.sh" /usr/local/bin/
+sudo install -m 755 "$here/start-runner" "$here/start-forgejo" "$here/start-gitlab" "$here/testpilot-job-hook.sh" /usr/local/bin/
 echo "Done. Shut the guest down and use its disk as the image."

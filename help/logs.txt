@@ -3,11 +3,25 @@ Testpilot logs every runner in LOG_DIR, with a folder for each day.
     2026-12-09/runs.jsonl                 one record per runner
     2026-12-09/srv-a-linux-0-k3x9q2.log   everything that runner printed
 
-testpilot runs shows the latest. For more, use jq.
+testpilot runs shows the latest, and testpilot why explains one that
+failed. For more, use jq.
 
     cat logs/*/runs.jsonl | jq 'select(.result == "Failed")'
     cat logs/*/runs.jsonl | jq -s 'group_by(.pool) | map({pool: .[0].pool, runs: length})'
     cat logs/*/runs.jsonl | jq -s 'group_by(.pool) | map({pool: .[0].pool, longest_wait: (map(.queue_ms) | max)})'
+
+Dashboards
+
+Testpilot has no dashboard, but the records work with the tools you
+have. DuckDB can query them as they are.
+
+    duckdb -c "select pool, result, count(*) as runs, round(avg(job_ms) / 1000) as seconds from 'logs/*/runs.jsonl' group by all"
+
+A log collector, such as Vector or Grafana Alloy, can follow the files
+on every machine and send them to one place. Only Testpilot's user can
+read them, so run it as that user.
+
+The records
 
 Each record says what ran, where, and how it ended. These fields are
 less obvious.
@@ -18,6 +32,7 @@ less obvious.
     job_ms     how long the job ran
     expired    whether it was replaced for sitting idle
     image_id   which build of the image it used
+    kept       set if the machine of a failed job was kept
 
 The machine itself reports which job it ran, so treat the repository,
 the commit and the like as a hint. The rest comes from Testpilot and

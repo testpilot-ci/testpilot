@@ -18,7 +18,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 # are running keep the old one until they stop.
 work=$(mktemp -d "$disk.XXXXXX")
 qpid=
-trap '[ -n "$qpid" ] && kill "$qpid" 2>/dev/null; wait 2>/dev/null; rm -rf "$work"' EXIT
+trap '[ -z "$qpid" ] || kill "$qpid" 2>/dev/null || true; wait || true; rm -rf "$work"' EXIT
 
 qemu_machine
 curl -fL --progress-bar "https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-${ARCH/x64/amd64}.img" -o "$work/disk"
@@ -36,19 +36,15 @@ users:
     ssh_authorized_keys: ['$(cat "$SSH_KEY.pub")']
 END
 
-port=${BUILD_PORT:-2299}
+host=127.0.0.1 port=${BUILD_PORT:-2299} GUEST_USER=runner
 "${machine[@]}" -smp "${CPUS:-4}" -m "${MEMORY:-4G}" -display none \
   -drive "file=$work/disk,format=qcow2,if=virtio" \
   -drive "driver=vvfat,dir=$work/seed,label=cidata,read-only=on,if=virtio" \
-  -nic "user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:$port-:22" &
+  -nic "user,model=virtio-net-pci,hostfwd=tcp:$host:$port-:22" &
 qpid=$!
 
-guest() { ssh "${ssh_opts[@]}" -p "$port" runner@127.0.0.1 "$@"; }
 echo "Waiting for the guest to boot."
-until guest exit 0 </dev/null 2>/dev/null; do
-  kill -0 "$qpid" 2>/dev/null || { echo "the VM exited while booting" >&2; exit 1; }
-  sleep 3
-done
+guest_wait "$qpid"
 guest 'cloud-init status --wait >/dev/null || true; sudo touch /etc/cloud/cloud-init.disabled' </dev/null
 tar -C "$here" -c guest | guest tar -x
 guest "guest/setup-unix.sh '$(cat "$SSH_KEY.pub")' && rm -r guest" </dev/null

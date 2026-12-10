@@ -1,9 +1,9 @@
-Each job gets a machine of its own, which is deleted afterwards. Nothing
-reaches the next job.
+Each job gets a machine of its own, which is deleted afterwards unless
+KEEP says otherwise. Nothing reaches the next job.
 
 Your secrets stay with Testpilot. A job sees only its own key, which
-works once. Give each host its own GitHub App key, so that you can cut
-off one machine without the others.
+works once, except on GitLab. Give each host its own GitHub App key, so
+that you can cut off one machine without the others.
 
 Testpilot opens no ports. On Linux, deploy/testpilot.nft also keeps jobs
 off your local network. On a Mac, set TART_ARGS to --net-softnet. On

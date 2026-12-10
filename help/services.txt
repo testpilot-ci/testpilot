@@ -2,9 +2,43 @@ A service is where jobs come from. GitHub needs nothing here. For any
 other, set SERVICE to one of these scripts.
 
     forgejo.sh   Forgejo 15 or later, such as Codeberg
+    gitlab.sh    GitLab, at gitlab.com or a server of your own
     http.sh      any service with a small web API
 
 Settings that start with SERVICE_ are kept from your jobs.
+
+GitLab
+
+Create an access token in GitLab with the create_runner and
+manage_runner scopes. Whoever it belongs to must own the group or
+project. Then put this in host.env, in place of the GitHub settings.
+
+    SERVICE=/opt/testpilot/services/gitlab.sh
+    SERVICE_URL=https://gitlab.com
+    SERVICE_TOKEN=glpat-0123456789abcdef
+    SERVICE_SCOPE=groups/1234
+
+SERVICE_SCOPE can be groups/ID, projects/ID, or instance for a whole
+server, which needs an administrator. The host needs curl and jq.
+
+Build an image with GitLab's runner.
+
+    images/build-qemu.sh /etc/testpilot/vm_key /var/lib/testpilot/images/gitlab.qcow2 images/guest/setup-gitlab.sh
+
+Use it in a pool as the Forgejo section shows, with gitlab.qcow2 and
+GUEST_CMD=start-gitlab. Jobs ask for the pool with tags, and one without
+any is left alone.
+
+    test:
+      tags: [self-hosted, linux]
+      script: make test
+
+Jobs run right on the machine, so image and services in a workflow do
+nothing. Testpilot cannot see how long a job waited.
+
+GitLab's keys work more than once. A job that reads its machine's key
+can take other jobs with the same tags until it ends. Give projects that
+do not trust each other separate projects/ID scopes.
 
 Forgejo
 
@@ -29,13 +63,15 @@ Then use it in a pool.
     DISK=/var/lib/testpilot/images/forgejo.qcow2
     SSH_KEY=/etc/testpilot/vm_key
     GUEST_CMD=start-forgejo
+    BASE_PORT=2500
 
 Jobs run right on the machine, without containers. Forgejo's runner does
-not say whether a job passed, so the logs leave that blank.
+not say whether a job passed, so the logs leave that blank and KEEP does
+nothing.
 
-If Forgejo is on your local network, the firewall rules block it. Allow
-it in deploy/testpilot.nft, with this line above the rules that drop
-private4 in the forward and output chains.
+If your git service is on your local network, the firewall rules block
+it. Allow it in deploy/testpilot.nft, with this line above the rules
+that drop private4 in the forward and output chains.
 
     ip daddr 192.168.1.5 tcp dport 443 accept
 
@@ -68,7 +104,8 @@ Testpilot runs it with one of these words.
     start   create a runner named TESTPILOT_NAME with the labels in
             TESTPILOT_LABELS, and print its key on one line
     stop    remove the runner with TESTPILOT_NAME and TESTPILOT_KEY, but
-            fail if it is busy
+            fail if it is busy, unless TESTPILOT_GONE says its machine
+            no longer runs
     check   test the connection and print what it found
 
 It has a minute, and should exit with an error if something goes wrong.

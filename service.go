@@ -30,6 +30,7 @@ type runner struct {
 	name string
 	id   int64 // GitHub's ID for it
 	key  string
+	gone bool // its machine no longer runs, so it has no job
 }
 
 // A script is a service reached by running a program with start, stop or
@@ -51,7 +52,11 @@ func (s script) Start(ctx context.Context, name string, labels []string) (runner
 }
 
 func (s script) Stop(ctx context.Context, r runner) error {
-	_, err := s.run(ctx, "stop", "TESTPILOT_NAME="+r.name, "TESTPILOT_KEY="+r.key)
+	vars := []string{"TESTPILOT_NAME=" + r.name, "TESTPILOT_KEY=" + r.key}
+	if r.gone {
+		vars = append(vars, "TESTPILOT_GONE=yes")
+	}
+	_, err := s.run(ctx, "stop", vars...)
 	return err
 }
 

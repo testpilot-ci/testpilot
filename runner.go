@@ -9,16 +9,19 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 )
 
-// Why a runner was stopped before it took a job.
+// Why a runner went without taking a job.
 var (
 	errExpired = errors.New("expired")
 	errDrained = errors.New("drained")
+	errNoJob   = errors.New("the runner stopped without taking a job")
 	errBoot    = errors.New("no runner connected within BOOT_TIMEOUT. The image may be broken, or older than Testpilot and in need of a rebuild")
 )
 
@@ -63,6 +66,7 @@ func (p *pool) once(ctx context.Context, name string, n int) error {
 		// the ones that never got that far.
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 		defer cancel()
+		reg.gone = true
 		if err := svc.Stop(ctx, reg); err != nil {
 			slog.Warn("could not delete runner", "runner", name, "err", err)
 		}
@@ -83,6 +87,11 @@ func (p *pool) once(ctx context.Context, name string, n int) error {
 	cause := context.Cause(ctx)
 	switch cause {
 	case nil:
+		// Without this, a runner that stops at once would be replaced at
+		// once, over and over.
+		if err == nil && r.job.IsZero() {
+			err = errNoJob
+		}
 	case errBoot:
 		err = errBoot
 	default:
@@ -95,7 +104,7 @@ func (p *pool) once(ctx context.Context, name string, n int) error {
 	}
 	if gh, ok := svc.(*GitHub); ok && rec.RunID != "" && !stopped {
 		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-		if d, err := gh.QueueTime(ctx, rec.Repository, rec.RunID, rec.RunAttempt, name); err == nil {
+		if d, err := gh.QueueTime(ctx, rec); err == nil {
 			ms := d.Milliseconds()
 			rec.QueueMS = &ms
 		}
@@ -162,12 +171,8 @@ func backend(ctx context.Context, cfg config, name, key string, slot int, onLine
 	}
 	defer pr.Close()
 
-	// The service's credentials stay with Testpilot.
-	env := slices.DeleteFunc(os.Environ(), func(kv string) bool { k, _, _ := strings.Cut(kv, "="); return secret(k) })
-	env = append(env, cfg.Env...)
-
 	cmd := command(ctx, cfg.Run)
-	cmd.Env = append(env, "TESTPILOT_NAME="+name, "TESTPILOT_KEY="+key, "TESTPILOT_SLOT="+strconv.Itoa(slot))
+	cmd.Env = backendEnv(cfg, name, key, slot)
 	cmd.Stdout, cmd.Stderr = pw, pw
 	ownGroup(cmd)
 	cmd.WaitDelay = 2 * time.Minute
@@ -178,7 +183,7 @@ func backend(ctx context.Context, cfg config, name, key string, slot int, onLine
 		sc := bufio.NewScanner(pr)
 		sc.Buffer(nil, 1<<20)
 		for sc.Scan() {
-			line := strings.TrimSuffix(sc.Text(), "\r")
+			line := printable(sc.Text())
 			onLine(line)
 			fmt.Printf("[%s] %s\n", name, line)
 		}
@@ -190,4 +195,26 @@ func backend(ctx context.Context, cfg config, name, key string, slot int, onLine
 	pw.Close()
 	<-done
 	return err
+}
+
+// backendEnv is what a backend may see. The service's credentials stay with
+// Testpilot.
+func backendEnv(cfg config, name, key string, slot int) []string {
+	env := slices.DeleteFunc(os.Environ(), func(kv string) bool { k, _, _ := strings.Cut(kv, "="); return secret(k) })
+	env = append(env, cfg.Env...)
+	return append(env, "TESTPILOT_NAME="+name, "TESTPILOT_KEY="+key, "TESTPILOT_SLOT="+strconv.Itoa(slot))
+}
+
+// colors matches the codes that color text in a terminal.
+var colors = regexp.MustCompile(`\x1b\[[0-9;]*[A-Za-z]`)
+
+// printable makes a line safe to show. It comes from a job, so nothing in it
+// may reach a terminal as a command.
+func printable(s string) string {
+	return strings.Map(func(c rune) rune {
+		if c == '\t' || unicode.IsPrint(c) {
+			return c
+		}
+		return -1
+	}, colors.ReplaceAllString(s, ""))
 }

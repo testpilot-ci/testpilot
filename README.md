@@ -5,7 +5,7 @@
   </picture>
 </h1>
 
-Testpilot turns your own machines into CI runners for GitHub Actions, Forgejo or any git service.
+Testpilot turns your own machines into CI runners for GitHub Actions, GitLab, Forgejo or any git service.
 
 Every job starts clean on Linux, Windows or macOS, and can test on Android and Apple devices too.
 
@@ -15,5 +15,7 @@ Get a build from the [releases](https://github.com/testpilot-ci/testpilot/releas
 go build -o testpilot .
 ./testpilot help setup
 ```
+
+---
 
 Apache 2.0

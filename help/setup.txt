@@ -1,5 +1,5 @@
-You need a GitHub App, a machine and one pool. For Forgejo or your own
-git service, start with testpilot help services.
+You need a GitHub App, a machine and one pool. For GitLab,
+Forgejo or your own git service, start with testpilot help services.
 
 The GitHub App
 
@@ -7,7 +7,7 @@ The GitHub App
        webhook off.
     2. Give it the organization permission Self-hosted runners, read and
        write. Add the repository permission Actions, read, to see how
-       long jobs wait.
+       long jobs wait and why they fail.
     3. Generate a private key for each machine.
     4. Install the App on your organization. The installation ID is at
        the end of that page's address.
