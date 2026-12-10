@@ -19,6 +19,19 @@ jobs:
           check-latest: true
       - run: go vet ./...
       - run: go test -count=1 ./...
+  # Testpilot tests itself. Pull requests stay on GitHub's machines, as anyone
+  # can open one.
+  testpilot:
+    if: github.event_name == 'push'
+    runs-on: [self-hosted, linux, x64]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          check-latest: true
+      - run: go vet ./...
+      - run: go test -count=1 ./...
   scripts:
     runs-on: windows-latest
     steps:
