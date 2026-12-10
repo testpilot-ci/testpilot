@@ -25,6 +25,7 @@ Put your details in host.env.
     GITHUB_INSTALLATION_ID=12345678
     GITHUB_APP_KEY=/etc/testpilot/app.pem
     GITHUB_RUNNER_GROUP_ID=3
+    LOG_DIR=/var/lib/testpilot/logs
 
 Linux
 
@@ -84,3 +85,15 @@ check that a machine boots and connects.
 Once the pool is running, send it a job.
 
     runs-on: [self-hosted, linux, x64]
+
+Upgrading
+
+Install the new files, then drain each pool. It finishes the jobs it
+has, and starts again on the new version.
+
+    sudo install -m 755 testpilot /usr/local/bin/
+    sudo install -m 755 backends/* /opt/testpilot/backends/
+    sudo install -m 755 services/* /opt/testpilot/services/
+    sudo testpilot drain /etc/testpilot/host.env /etc/testpilot/pools/linux.env
+
+Rebuild your images if the release notes say so.

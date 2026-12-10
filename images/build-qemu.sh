@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# Builds an Ubuntu image for backends/qemu.sh, on a Linux host with KVM. The
+# Builds an Ubuntu image for backends/qemu.sh, on a Linux host. The
 # script, if given, runs in the guest to install whatever jobs need.
 #
 #   images/build-qemu.sh key disk.qcow2 [script]
 #
-# Settings are CPUS (4), MEMORY (4G), DISK_SIZE (40G) and BUILD_PORT (2299).
+# Settings are ARCH (the host's), CPUS (4), MEMORY (4G), DISK_SIZE (40G) and
+# BUILD_PORT (2299).
 set -euo pipefail
 usage="usage: build-qemu.sh key disk.qcow2 [script]"
 SSH_KEY=${1:?$usage} disk=${2:?$usage} script=${3:-}
@@ -19,7 +20,8 @@ work=$(mktemp -d "$disk.XXXXXX")
 qpid=
 trap '[ -n "$qpid" ] && kill "$qpid" 2>/dev/null; wait 2>/dev/null; rm -rf "$work"' EXIT
 
-curl -fL --progress-bar https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.img -o "$work/disk"
+qemu_machine
+curl -fL --progress-bar "https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-${ARCH/x64/amd64}.img" -o "$work/disk"
 qemu-img resize -q -f qcow2 "$work/disk" "${DISK_SIZE:-40G}"
 
 # cloud-init reads its settings from a disk labelled cidata.
@@ -35,7 +37,7 @@ users:
 END
 
 port=${BUILD_PORT:-2299}
-qemu-system-x86_64 -machine q35 -accel kvm -cpu host -smp "${CPUS:-4}" -m "${MEMORY:-4G}" -display none \
+"${machine[@]}" -smp "${CPUS:-4}" -m "${MEMORY:-4G}" -display none \
   -drive "file=$work/disk,format=qcow2,if=virtio" \
   -drive "driver=vvfat,dir=$work/seed,label=cidata,read-only=on,if=virtio" \
   -nic "user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:$port-:22" &
@@ -43,9 +45,8 @@ qpid=$!
 
 guest() { ssh "${ssh_opts[@]}" -p "$port" runner@127.0.0.1 "$@"; }
 echo "Waiting for the guest to boot."
-for _ in $(seq 100); do
+until guest exit 0 </dev/null 2>/dev/null; do
   kill -0 "$qpid" 2>/dev/null || { echo "the VM exited while booting" >&2; exit 1; }
-  guest exit 0 </dev/null 2>/dev/null && break
   sleep 3
 done
 guest 'cloud-init status --wait >/dev/null || true; sudo touch /etc/cloud/cloud-init.disabled' </dev/null

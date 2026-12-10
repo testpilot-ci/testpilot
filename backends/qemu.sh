@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Runs one job in a QEMU virtual machine booted from a copy-on-write clone of
-# DISK, which is deleted afterwards. Linux hosts run x86_64 guests with KVM,
-# and Macs run arm64 guests with HVF.
-# Settings are DISK, CPUS (4), MEMORY (8G), BASE_PORT (2200), DISK_IF (virtio),
-# QEMU_BIN, QEMU_ARGS, and those in lib.sh.
+# DISK, which is deleted afterwards. Guests of the host's own ARCH run at full
+# speed, with KVM on Linux and HVF on a Mac, and others are emulated. On Linux,
+# FIRST_CPU gives each slot cores of its own.
+# Settings are DISK, ARCH (the host's), CPUS (4), FIRST_CPU, MEMORY (8G),
+# BASE_PORT (2200), DISK_IF (virtio), QEMU_BIN, QEMU_ARGS, and those in lib.sh.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/lib.sh"
@@ -17,12 +18,11 @@ trap 'exit 143' TERM INT
 
 qemu-img create -q -f qcow2 -F qcow2 -b "$DISK" "$work/disk.qcow2"
 
-case "$(uname -s)" in
-  Linux)  machine=("${QEMU_BIN:-qemu-system-x86_64}" -machine q35 -accel kvm -cpu host) ;;
-  Darwin) machine=("${QEMU_BIN:-qemu-system-aarch64}" -machine virt -accel hvf -cpu host
-            -bios "$(brew --prefix qemu)/share/qemu/edk2-aarch64-code.fd") ;;
-  *) echo "unsupported host: $(uname -s)" >&2; exit 1 ;;
-esac
+qemu_machine
+if [ -n "${FIRST_CPU:-}" ]; then
+  mine=$(cores "${CPUS:-4}") || { echo "there are too few cores after FIRST_CPU for this slot" >&2; exit 1; }
+  machine=(taskset -c "$mine" "${machine[@]}")
+fi
 
 # User-mode networking gives the guest the internet. Only its sshd is
 # reachable from the host, on 127.0.0.1.

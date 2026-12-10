@@ -18,6 +18,7 @@ type config struct {
 	Size      int
 	Labels    []string
 	Run       string
+	Boot      time.Duration
 	Timeout   time.Duration
 	TTL       time.Duration
 	Retry     time.Duration
@@ -46,6 +47,7 @@ var settings = []setting{
 	{"SIZE", "1", "number of runners to keep alive"},
 	{"LABELS", "", "runner labels, separated by commas, with self-hosted, the host and the pool added"},
 	{"RUN", "", "backend that boots one machine"},
+	{"BOOT_TIMEOUT", "10m", "longest a machine may take to start, 0 for no limit"},
 	{"JOB_TIMEOUT", "6h", "longest a runner may live, busy or not"},
 	{"RUNNER_TTL", "0", "replace runners idle this long, 0 for never"},
 	{"RETRY_DELAY", "30s", "pause after a runner fails, doubling up to ten minutes"},
@@ -63,6 +65,7 @@ func load(vars map[string]string) (config, service, error) {
 		Size:      e.num("SIZE"),
 		Labels:    strings.FieldsFunc(e.str("LABELS"), func(r rune) bool { return r == ',' || r == ' ' }),
 		Run:       e.str("RUN"),
+		Boot:      e.dur("BOOT_TIMEOUT"),
 		Timeout:   e.dur("JOB_TIMEOUT"),
 		TTL:       e.dur("RUNNER_TTL"),
 		Retry:     e.dur("RETRY_DELAY"),
@@ -114,6 +117,9 @@ func load(vars map[string]string) (config, service, error) {
 	}
 	return cfg, svc, errors.Join(e.errs...)
 }
+
+// logDir is where the pools that share these settings keep their logs.
+func logDir(vars map[string]string) string { return cmp.Or(vars["LOG_DIR"], "logs") }
 
 // service builds the service the settings choose.
 func (e *env) service() service {

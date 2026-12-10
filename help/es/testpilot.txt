@@ -6,6 +6,8 @@ cuando termina.
     testpilot check file...          comprobar su configuración y conexión
     testpilot check --boot file...   además, arrancar una máquina
     testpilot config [file...]       mostrar todas las opciones
+    testpilot status [file...]       ver qué hace cada runner
+    testpilot drain file...          terminar las tareas en curso y parar
     testpilot runs [n] [file...]     ver las últimas n ejecuciones, o 20
     testpilot help topic             leer sobre un tema
 

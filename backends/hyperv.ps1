@@ -29,11 +29,12 @@ try {
   if ((setting SECURE_BOOT on) -eq 'off') { Set-VMFirmware -VMName $name -EnableSecureBoot Off }
   Start-VM -Name $name
 
-  # Wait up to five minutes for an address and for sshd, then run one job.
+  # Wait for an address and for sshd, then run one job.
+  # Testpilot stops a guest that takes longer than BOOT_TIMEOUT.
   # The runner configuration goes over standard input.
   $ssh = '-i', $key, '-o', 'IdentitiesOnly=yes', '-o', 'StrictHostKeyChecking=no', '-o', 'UserKnownHostsFile=NUL',
          '-o', 'LogLevel=ERROR', '-o', 'ConnectTimeout=5', '-o', 'ServerAliveInterval=30', '-o', 'BatchMode=yes'
-  foreach ($i in 1..100) {
+  while ($true) {
     $ip = (Get-VMNetworkAdapter -VMName $name).IPAddresses | Where-Object { $_ -match '^\d+\.\d+\.\d+\.\d+$' } | Select-Object -First 1
     # Windows PowerShell stops on any line ssh prints to stderr while the
     # guest is still booting, unless told to carry on.
@@ -42,7 +43,6 @@ try {
     if ($up) { break }
     Start-Sleep 3
   }
-  if (-not $up) { throw "$name did not answer over SSH within five minutes, at address '$ip'" }
   $env:TESTPILOT_KEY | ssh @ssh "$user@$ip" $guestCmd
   exit $LASTEXITCODE
 } finally {
