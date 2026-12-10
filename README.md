@@ -19,6 +19,12 @@ go build -o testpilot .
 ./testpilot help setup
 ```
 
+Once it is set up, people and AI agents can test their work before they push it.
+
+```sh
+testpilot try pools/linux.env make test
+```
+
 ---
 
 Apache 2.0

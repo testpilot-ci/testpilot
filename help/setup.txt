@@ -78,8 +78,9 @@ without a browser, connect from one that has it with this first.
 
     ssh -L 8066:127.0.0.1:8066 my-server
 
-For more machines, copy host.env and app.pem to each one, and change
-the paths in host.env if they differ.
+For more machines, copy host.env to each one, and change its paths if
+they differ. Give each its own app.pem, made under Private keys in the
+App's settings on GitHub.
 
 Public repositories cannot use your runners until you allow them in
 your organization's runner groups.
