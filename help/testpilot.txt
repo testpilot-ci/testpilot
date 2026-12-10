@@ -1,30 +1,30 @@
-Testpilot keeps self-hosted CI runners on machines you own or rent, for
-GitHub Actions, Forgejo and others. Every job gets a fresh container or
-virtual machine, and the machine is thrown away when the job is done.
+Testpilot turns your own machines into CI runners. Every job gets a
+fresh container or virtual machine, which is deleted when the job ends.
 
-    testpilot run file...          start the pool the files describe
-    testpilot check file...        check the settings and the service
-    testpilot check --boot file... also boot one machine and see it connect
-    testpilot config [file...]     show every setting and its value
-    testpilot runs [n] [file...]   show the last n runs, 20 by default
-    testpilot help topic           read about a topic
+    testpilot run file...            start a pool
+    testpilot check file...          check its settings and connection
+    testpilot check --boot file...   also boot one machine
+    testpilot config [file...]       show every setting
+    testpilot runs [n] [file...]     show the last n runs, or 20
+    testpilot help topic             read about a topic
 
-A pool is one Testpilot process. It reads its settings from the files it
-is given, usually host.env for the host and one file for the pool, and
-never from the environment. Each line is NAME=value, and a later file
-overrides an earlier one.
+A pool is a set of runners that are all alike. Its settings come from
+two files, host.env for the whole machine and one for the pool.
 
     cd /etc/testpilot
     testpilot check host.env pools/linux.env
     testpilot run host.env pools/linux.env
 
+Each line is NAME=value, and the later file wins. Variables in your
+shell are not read.
+
 The topics are
 
-    setup      connect to GitHub and install on Linux, a Mac or Windows
-    backends   how a pool boots machines, and how to write your own
-    services   get jobs from GitHub, Forgejo or your own service
-    images     build runner images, and test on phones
+    setup      install Testpilot and connect GitHub
+    backends   choose what jobs run on
+    services   use Forgejo or your own git service
+    images     prepare machines, and test on phones
     labels     choose which jobs a pool gets
-    logs       what the run log keeps and how to search it
-    security   what Testpilot guards against
-    config     the settings, same as testpilot config
+    logs       see what ran
+    security   how your machines stay safe
+    config     every setting

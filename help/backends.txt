@@ -1,53 +1,37 @@
-A backend is a program that boots one machine, runs one job on it, and
-throws the machine away. Testpilot starts it with three variables set.
+A backend boots a machine, runs one job on it and deletes the machine.
+Each pool names one in RUN.
 
-    TESTPILOT_NAME   a name unique to this runner
-    TESTPILOT_KEY    the single-use key the runner starts with
-    TESTPILOT_SLOT   the slot number, counting from 0
+    docker.sh    Linux containers on Linux, ready in seconds
+    qemu.sh      Linux and Windows machines, on Linux or a Mac
+    hyperv.ps1   Linux and Windows machines, on Windows
+    tart.sh      macOS and Linux machines, on a Mac
 
-Every variable in the settings files is passed along too, except the
-service's own settings, so the pool file can carry settings for its
-backend. When the backend exits the runner is done. If it runs past
-JOB_TIMEOUT, or Testpilot is stopped, its process group gets SIGTERM
-and, two minutes later, SIGKILL. On Windows it is killed at once, with
-everything it started.
+The top of each script lists its settings. To move a pool to another
+system, change RUN and its image, then restart it.
 
-Four backends come with Testpilot.
+Sharing a host
 
-    docker.sh   Linux containers on a Linux host. They start in seconds
-                and many fit on one machine.
-                IMAGE CPUS MEMORY FIRST_CPU NETWORK DOCKER_ARGS
+Give each qemu.sh pool its own BASE_PORT, and each docker.sh pool its
+own FIRST_CPU. Apple allows two macOS machines at a time on one Mac.
 
-    qemu.sh     virtual machines, with KVM on Linux or HVF on a Mac. Use
-                it for Windows, Linux, and Windows on ARM.
-                DISK CPUS MEMORY BASE_PORT DISK_IF QEMU_BIN QEMU_ARGS
+Other systems
 
-    hyperv.ps1  Windows and Linux virtual machines with Hyper-V on a
-                Windows PC.
-                DISK CPUS MEMORY_MB SWITCH SECURE_BOOT
+GitHub's runner works on Linux, Windows and macOS. To test on another
+system, such as FreeBSD, run it in a virtual machine inside a Linux job.
 
-    tart.sh     macOS and Linux virtual machines on Apple silicon. Apple
-                allows two macOS machines at a time on one Mac.
-                IMAGE CPUS MEMORY_MB TART_ARGS
+Your own backend
 
-The virtual machine backends log in to the guest over SSH, with SSH_KEY
-as GUEST_USER, and run GUEST_CMD with the runner configuration on its
-standard input. Pools that use qemu.sh on one host need different values
-of BASE_PORT.
+A backend can be any program. Testpilot starts it with these variables,
+along with your settings.
 
-docker.sh gives each slot CPUS cores of its own, so that tools which count
-cores with nproc start the right number of jobs. Pools that use docker.sh
-on one host need different values of FIRST_CPU.
+    TESTPILOT_NAME   a name for the machine
+    TESTPILOT_KEY    the one-time key its runner needs
+    TESTPILOT_SLOT   its place in the pool, counting from 0
 
-A backend may print a line such as ::testpilot:: IMAGE_ID=sha256:... to
-name the build of its image in the run log. docker.sh does. For a disk
-image, Testpilot records when the file was last written.
+The runner is done when the program exits. If it outlasts JOB_TIMEOUT,
+it is asked to stop and has two minutes to clean up. On Windows it is
+killed at once.
 
-To move a pool to another operating system, change RUN and IMAGE or DISK
-in its file and restart it. To use another hypervisor, write a new
-script. The ones above are about fifty lines or fewer.
+To log which image it used, print a line like this.
 
-GitHub publishes its runner for Linux, Windows and macOS only. FreeBSD
-and other systems can run as virtual machines inside a Linux job, or
-natively with a community port of the runner, if the port accepts a
-single-use configuration.
+    ::testpilot:: IMAGE_ID=sha256:1234

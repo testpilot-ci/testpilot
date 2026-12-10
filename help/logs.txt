@@ -1,32 +1,26 @@
-Testpilot keeps a record of every runner in LOG_DIR, in one folder per
-day.
+Testpilot logs every runner in LOG_DIR, with a folder for each day.
 
-    2026-12-09/runs.jsonl                 one JSON record per runner
+    2026-12-09/runs.jsonl                 one record per runner
     2026-12-09/srv-a-linux-0-k3x9q2.log   everything that runner printed
 
-GitHub keeps the output of each step. The run log keeps what GitHub never
-sees, such as which machine and image ran a job, how long it took to
-boot, and the runners that failed before any job reached them. Folders
-older than LOG_RETENTION are deleted.
-
-testpilot runs shows the newest records. For anything more, use jq.
+testpilot runs shows the latest. For more, use jq.
 
     cat logs/*/runs.jsonl | jq 'select(.result == "Failed")'
     cat logs/*/runs.jsonl | jq -s 'group_by(.pool) | map({pool: .[0].pool, runs: length})'
     cat logs/*/runs.jsonl | jq -s 'group_by(.pool) | map({pool: .[0].pool, longest_wait: (map(.queue_ms) | max)})'
 
-A record names the host, pool, slot, runner, labels, backend, image and
-the image's build, as image_id.
-It names the job by repository, workflow, job, run_id, run_url, sha, ref,
-actor and event. It gives the result, the times boot_ms, idle_ms, job_ms
-and total_ms, whether the runner expired while idle, and any error. A
-runner cut off because Testpilot stopped has the result stopped.
+Each record says what ran, where, and how it ended. These fields are
+less obvious.
 
-queue_ms is how long the job waited for this runner, and testpilot runs
-shows it as WAITED. It comes from GitHub, and is missing unless the App
-has the repository permission Actions, read.
+    queue_ms   how long the job waited, if the App may read Actions
+    boot_ms    how long the machine took to start
+    idle_ms    how long it waited for a job
+    job_ms     how long the job ran
+    expired    whether it was replaced for sitting idle
+    image_id   which build of the image it used
 
-The job fields come from a hook in the runner image that runs as a job
-starts. The job then runs on the same machine, so treat those fields as a
-helpful note rather than proof. Everything else comes from Testpilot
-and GitHub.
+The machine itself reports which job it ran, so treat the repository,
+the commit and the like as a hint. The rest comes from Testpilot and
+GitHub.
+
+Logs older than LOG_RETENTION are deleted.
