@@ -1,9 +1,9 @@
 La CI prueba tu código cada vez que lo subes. Testpilot hace ese trabajo
-en tus propios ordenadores, para la CI que ya usas, como GitHub Actions.
+en tus propios ordenadores, para la CI que ya usas, como GitHub o GitLab.
 
 Por qué usarlo
 
-Las máquinas de GitHub se alquilan por minutos. Las tuyas no tienen esa
+Los servicios de CI alquilan máquinas por minutos. Las tuyas no tienen esa
 factura, pueden ser más rápidas y pueden usar sistemas que nadie alquila.
 
 Pero las tareas que comparten una máquina se estorban. Una deja archivos
@@ -13,8 +13,8 @@ nueva, y después la elimina.
 Cómo funciona
 
     1. Testpilot inicia una máquina nueva en tu ordenador.
-    2. Dentro, un runner espera una tarea de GitHub.
-    3. La tarea se ejecuta y ves el resultado en GitHub, como siempre.
+    2. Dentro, un runner espera una tarea de tu CI.
+    3. La tarea se ejecuta y ves el resultado en tu CI, como siempre.
     4. Testpilot elimina la máquina e inicia otra.
 
 Palabras útiles
@@ -26,7 +26,7 @@ Palabras útiles
     host       anfitrión, tu ordenador, donde funcionan las máquinas
     pool       grupo de runners iguales, como cuatro para Linux
     backend    el script que crea las máquinas
-    service    servicio, de donde vienen las tareas, como GitHub
+    service    servicio, de donde vienen las tareas, como GitHub o GitLab
 
 Primeros pasos
 
@@ -62,7 +62,7 @@ Cada línea es NOMBRE=valor. Si algo está en los dos archivos, vale el
 
 Los temas son
 
-    setup      instalar Testpilot y conectar GitHub
+    setup      instalar Testpilot y ejecutar tu primera tarea
     backends   elegir dónde se ejecutan las tareas
     services   usar GitLab, Forgejo o tu propio servicio git
     images     preparar máquinas y probar en teléfonos
