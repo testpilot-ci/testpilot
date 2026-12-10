@@ -134,3 +134,10 @@ every night.
 
 Build only from your main branch, because what is in the image reaches
 every job.
+
+Caching
+
+GitHub's own cache works as it is, and all your machines share it. For a
+bigger one, use an action that keeps the cache in a storage bucket.
+
+Jobs you trust can also share a folder. See testpilot help backends.

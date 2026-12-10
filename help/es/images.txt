@@ -137,3 +137,11 @@ la rehaga cada noche.
 
 Créala solo desde tu rama principal, porque lo que hay en la imagen
 llega a todas las tareas.
+
+Caché
+
+La caché de GitHub funciona tal cual, y la comparten todas tus máquinas.
+Si necesitas una más grande, usa una acción que la guarde en un bucket.
+
+Las tareas en las que confías también pueden compartir una carpeta.
+Consulta testpilot help backends.
