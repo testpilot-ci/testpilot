@@ -21,5 +21,8 @@ Install this App to add a Testpilot row to the checks of every commit.
 
     https://github.com/apps/testpilot-ci
 
-GitHub then tells our server about your jobs as they start and end, so
+GitHub shows its own logo beside every job, whichever machine ran it.
+This row counts the ones that ran on yours.
+
+GitHub also tells our server about your jobs as they start and end, so
 that it can add the row. It cannot see your code.

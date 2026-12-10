@@ -113,13 +113,20 @@ For more machines, copy host.env to each one, and change its paths if
 they differ. Give each its own app.pem, made under Private keys in the
 App's settings on GitHub.
 
-Public repositories cannot use your runners until you allow them in
-your organization's runner groups.
-
 With GitHub Enterprise Server, make the App yourself, and fill in
 deploy/host.env.example. It needs read and write for Self-hosted
 runners on an organization, or Administration on a repository, and
 read for Actions.
+
+Public repositories
+
+GitHub keeps these off your runners, because anyone can open a pull
+request with code to run. Letting one in takes two steps on GitHub.
+
+    1. In the repository's Settings, under Actions and General, require
+       approval for all external contributors.
+    2. In your organization's Settings, under Actions and Runner groups,
+       open Default. Add the repository, and allow public ones.
 
 Your first job
 

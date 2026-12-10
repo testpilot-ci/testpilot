@@ -1,10 +1,12 @@
 La CI prueba tu código cada vez que lo subes. Testpilot hace ese trabajo
-en tus propios ordenadores, para la CI que ya usas, como GitHub o GitLab.
+en tus propios ordenadores, para la CI que ya usas, como GitHub o
+GitLab.
 
 Por qué usarlo
 
-Los servicios de CI alquilan máquinas por minutos. Las tuyas no tienen esa
-factura, pueden ser más rápidas y pueden usar sistemas que nadie alquila.
+Los servicios de CI alquilan máquinas por minutos. Las tuyas no tienen
+esa factura, pueden ser más rápidas y pueden usar sistemas que nadie
+alquila.
 
 Pero las tareas que comparten una máquina se estorban. Una deja archivos
 y la siguiente falla. Por eso Testpilot da a cada tarea una máquina
