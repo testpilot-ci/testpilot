@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Runs exactly one job with the runner configuration from TESTPILOT_JIT or
+# Runs exactly one job with the runner configuration from TESTPILOT_KEY or
 # standard input, and prints the details testpilot-job-hook.sh saves about it.
 set -euo pipefail
-jit=${TESTPILOT_JIT:-}
-[ -n "$jit" ] || read -r jit
-unset TESTPILOT_JIT
+key=${TESTPILOT_KEY:-}
+[ -n "$key" ] || read -r key
+unset TESTPILOT_KEY
 
 export TESTPILOT_JOB_FILE=${TESTPILOT_JOB_FILE:-/tmp/testpilot-job}
 export ACTIONS_RUNNER_HOOK_JOB_STARTED=${TESTPILOT_HOOK:-/usr/local/bin/testpilot-job-hook.sh}
@@ -15,6 +15,6 @@ poller=$!
 
 cd "${RUNNER_DIR:-$HOME/actions-runner}"
 rc=0
-./run.sh --jitconfig "$jit" || rc=$?
+./run.sh --jitconfig "$key" || rc=$?
 kill "$poller" 2>/dev/null || true
 exit "$rc"

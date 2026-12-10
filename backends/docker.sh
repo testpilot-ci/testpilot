@@ -29,5 +29,5 @@ echo "::testpilot:: IMAGE_ID=$(docker image inspect -f '{{.Id}}' "$IMAGE" 2>/dev
 docker run --rm --name "$TESTPILOT_NAME" \
   --network "${NETWORK:-testpilot}" \
   --init "${pin[@]}" --memory "${MEMORY:-4g}" --pids-limit 8192 \
-  -e TESTPILOT_JIT ${DOCKER_ARGS:-} "$IMAGE" &
+  -e TESTPILOT_KEY ${DOCKER_ARGS:-} "$IMAGE" &
 wait $!

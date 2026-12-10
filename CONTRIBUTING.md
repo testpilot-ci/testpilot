@@ -2,7 +2,7 @@
 
 Testpilot stays useful by staying small. It is one Go program with no
 dependencies outside the standard library, settings in plain files, and a
-short script for each kind of machine. Most good changes make it faster,
+short script for each kind of machine or git service. Most good changes make it faster,
 easier to use, or shorter. Few make it bigger.
 
 ## Before you start
@@ -13,7 +13,7 @@ before you write it. These are usually declined, however well made.
 - new dependencies, frameworks or config formats
 - a daemon, server, database or web interface
 - plugins, abstractions or options that serve one setup
-- anything a backend script could do instead
+- anything a script could do instead
 
 ## Writing code
 

@@ -34,7 +34,7 @@ jobs:
           if ($failed) { exit 1 }
       - name: Check the shell scripts
         shell: bash
-        run: for f in backends/*.sh images/*.sh images/guest/start-runner images/guest/*.sh; do bash -n "$f"; done
+        run: for f in backends/*.sh services/*.sh images/*.sh images/guest/start-runner images/guest/start-forgejo images/guest/*.sh; do bash -n "$f"; done
   docker:
     runs-on: ubuntu-latest
     steps:
@@ -43,7 +43,7 @@ jobs:
         env:
           TESTPILOT_NAME: ci-docker-1
           TESTPILOT_SLOT: '1'
-          TESTPILOT_JIT: unused
+          TESTPILOT_KEY: unused
           IMAGE: busybox
           CPUS: '2'
           NETWORK: bridge

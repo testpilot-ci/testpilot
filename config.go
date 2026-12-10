@@ -33,9 +33,9 @@ type config struct {
 type setting struct{ key, def, about string }
 
 // settings lists every variable Testpilot reads. A setting without a default
-// must be given. The GITHUB_ settings belong to the App and are never passed
-// to a backend.
+// must be given, though the GITHUB_ ones only when GitHub is the service.
 var settings = []setting{
+	{"SERVICE", "github", "where jobs come from, github or a script"},
 	{"GITHUB_TARGET", "", "organization, or owner/repo for a personal account"},
 	{"GITHUB_APP_ID", "", "ID of the GitHub App"},
 	{"GITHUB_INSTALLATION_ID", "", "ID of the App's installation"},
@@ -53,7 +53,7 @@ var settings = []setting{
 	{"LOG_RETENTION", "30d", "delete run logs older than this, 0 to keep them"},
 }
 
-func load(vars map[string]string) (config, *GitHub, error) {
+func load(vars map[string]string) (config, service, error) {
 	e := env{vars: vars}
 	host, _ := os.Hostname()
 	host, _, _ = strings.Cut(strings.ToLower(host), ".")
@@ -72,11 +72,11 @@ func load(vars map[string]string) (config, *GitHub, error) {
 		Image:     cmp.Or(vars["IMAGE"], vars["DISK"]),
 	}
 	for k, v := range vars {
-		if !appSetting(k) {
+		if !secret(k) {
 			cfg.Env = append(cfg.Env, k+"="+v)
 		}
 	}
-	// A runner made from a JIT config carries only the labels it is given.
+	// A runner carries only the labels it is given.
 	// Workflows ask for self-hosted, and the host and pool names let a job
 	// pick one machine or pool.
 	has := func(l string) bool {
@@ -92,15 +92,6 @@ func load(vars map[string]string) (config, *GitHub, error) {
 	}
 	cfg.Backend = filepath.Base(cfg.Run)
 
-	gh := &GitHub{
-		API:       strings.TrimRight(e.str("GITHUB_API"), "/"),
-		Target:    e.str("GITHUB_TARGET"),
-		AppID:     e.str("GITHUB_APP_ID"),
-		InstallID: e.str("GITHUB_INSTALLATION_ID"),
-		GroupID:   e.num("GITHUB_RUNNER_GROUP_ID"),
-		HTTP:      &http.Client{Timeout: 30 * time.Second},
-	}
-
 	if cfg.Size < 1 {
 		e.fail("SIZE must be at least 1")
 	}
@@ -108,7 +99,7 @@ func load(vars map[string]string) (config, *GitHub, error) {
 		e.fail("JOB_TIMEOUT must be longer than zero")
 	}
 	if cfg.Run != "" {
-		if err := findBackend(cfg.Run); err != nil {
+		if err := findProgram(cfg.Run); err != nil {
 			e.fail("RUN cannot be started (%v)", err)
 		}
 	}
@@ -117,20 +108,48 @@ func load(vars map[string]string) (config, *GitHub, error) {
 	} else if err := os.MkdirAll(cfg.LogDir, 0o700); err != nil {
 		e.fail("LOG_DIR cannot be created (%v)", err)
 	}
+	svc := e.service()
+	if e.errs != nil {
+		e.fail("Run testpilot config to see every setting.")
+	}
+	return cfg, svc, errors.Join(e.errs...)
+}
+
+// service builds the service the settings choose.
+func (e *env) service() service {
+	path := e.str("SERVICE")
+	if path != "github" {
+		if err := findProgram(path); err != nil {
+			e.fail("SERVICE cannot be started (%v)", err)
+		}
+		s := script{path: path}
+		for k, v := range e.vars {
+			s.env = append(s.env, k+"="+v)
+		}
+		return s
+	}
+	gh := &GitHub{
+		API:       strings.TrimRight(e.str("GITHUB_API"), "/"),
+		Target:    e.str("GITHUB_TARGET"),
+		AppID:     e.str("GITHUB_APP_ID"),
+		InstallID: e.str("GITHUB_INSTALLATION_ID"),
+		GroupID:   e.num("GITHUB_RUNNER_GROUP_ID"),
+		HTTP:      &http.Client{Timeout: 30 * time.Second},
+	}
 	if path := e.str("GITHUB_APP_KEY"); path != "" {
 		var err error
 		if gh.Key, err = loadKey(path); err != nil {
 			e.fail("GITHUB_APP_KEY cannot be read (%v)", err)
 		}
 	}
-	if e.errs != nil {
-		e.fail("Run testpilot config to see every setting.")
-	}
-	return cfg, gh, errors.Join(e.errs...)
+	return gh
 }
 
-func appSetting(key string) bool {
-	return strings.HasPrefix(key, "GITHUB_") && slices.ContainsFunc(settings, func(s setting) bool { return s.key == key })
+// secret reports whether a setting is kept from backends and their jobs.
+// That covers the service's own settings, and the ones for the GitHub App.
+func secret(key string) bool {
+	return strings.HasPrefix(key, "SERVICE_") ||
+		strings.HasPrefix(key, "GITHUB_") && slices.ContainsFunc(settings, func(s setting) bool { return s.key == key })
 }
 
 // readFiles reads settings files, which hold lines of NAME=value. Blank lines

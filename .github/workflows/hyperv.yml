@@ -96,7 +96,7 @@ jobs:
         env:
           TESTPILOT_NAME: ci-hyperv-0-abc
           TESTPILOT_SLOT: '0'
-          TESTPILOT_JIT: testpilot-jit-config
+          TESTPILOT_KEY: testpilot-jit-config
           DISK: C:\hv\base.vhdx
           SWITCH: testpilot
           SECURE_BOOT: 'off'

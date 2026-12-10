@@ -5,15 +5,15 @@
   </picture>
 </h1>
 
-Testpilot runs self-hosted GitHub Actions runners on machines you own or rent. Every job gets a fresh Linux, Windows or macOS machine, which is thrown away when the job is done. Jobs can also test on Android, iPhone, iPad, watch, TV and Vision Pro, using emulators and simulators.
+Testpilot turns your own machines into CI runners for GitHub Actions, Forgejo or any git service.
 
-Download a build for Linux, macOS or Windows from the [releases](https://github.com/testpilot-ci/testpilot/releases), or build it with Go 1.27.
+Every job starts clean on Linux, Windows or macOS, and can test on Android and Apple devices too.
+
+Get a build from the [releases](https://github.com/testpilot-ci/testpilot/releases), or make one with Go 1.27.
 
 ```sh
 go build -o testpilot .
-./testpilot help
+./testpilot help setup
 ```
-
-The program explains the rest, starting with `testpilot help setup`.
 
 Apache 2.0

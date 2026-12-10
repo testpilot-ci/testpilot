@@ -1,8 +1,8 @@
-// The testpilot command keeps a pool of self-hosted GitHub Actions runners
-// on machines you own or rent. Every runner lives for exactly one job. A
-// slot asks GitHub for a single-use runner, hands it to a backend script
-// that boots a fresh container or virtual machine, waits for the job to
-// finish, and then starts over with a new one.
+// The testpilot command keeps a pool of self-hosted CI runners on machines
+// you own or rent. Every runner lives for exactly one job. A slot asks
+// GitHub, or another service, for a single-use runner, hands it to a
+// backend script that boots a fresh container or virtual machine, waits for
+// the job to finish, and then starts over with a new one.
 //
 // Run testpilot help to learn the rest.
 package main
@@ -68,9 +68,9 @@ func main() {
 }
 
 // settingsFor reads the settings files a command was given.
-func settingsFor(cmd string, files []string) (config, *GitHub, error) {
+func settingsFor(cmd string, files []string) (config, service, error) {
 	if len(files) == 0 {
-		return config{}, nil, fmt.Errorf("testpilot %s takes the pool's settings files, such as\n  testpilot %s github.env pools/linux.env", cmd, cmd)
+		return config{}, nil, fmt.Errorf("testpilot %s takes the pool's settings files, such as\n  testpilot %s host.env pools/linux.env", cmd, cmd)
 	}
 	vars, err := readFiles(files)
 	if err != nil {
@@ -80,7 +80,7 @@ func settingsFor(cmd string, files []string) (config, *GitHub, error) {
 }
 
 func runPool(files []string) error {
-	cfg, gh, err := settingsFor("run", files)
+	cfg, svc, err := settingsFor("run", files)
 	if err != nil {
 		return err
 	}
@@ -91,7 +91,7 @@ func runPool(files []string) error {
 	var wg sync.WaitGroup
 	wg.Go(func() { pruneLoop(ctx, cfg.LogDir, cfg.Retention) })
 	for slot := range cfg.Size {
-		wg.Go(func() { keepAlive(ctx, cfg, gh, slot) })
+		wg.Go(func() { keepAlive(ctx, cfg, svc, slot) })
 	}
 	wg.Wait()
 	slog.Info("stopped")
@@ -103,54 +103,54 @@ func check(args []string) error {
 	if boot {
 		args = args[1:]
 	}
-	cfg, gh, err := settingsFor("check", args)
+	cfg, svc, err := settingsFor("check", args)
 	if err != nil {
 		return err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	n, err := gh.CountRunners(ctx)
+	found, err := svc.Check(ctx)
 	if err != nil {
-		return fmt.Errorf("GitHub refused the App\n%w", err)
+		return err
 	}
-	fmt.Printf("The App can manage runners for %s, which has %d registered right now.\n", gh.Target, n)
+	fmt.Println(found)
 	fmt.Printf("Pool %s will keep %d runners labelled %s, started by %s.\n",
 		cfg.Pool, cfg.Size, strings.Join(cfg.Labels, ","), cfg.Run)
 	if dir, err := filepath.Abs(cfg.LogDir); err == nil && cfg.LogDir != "" {
 		fmt.Printf("Run logs go to %s.\n", dir)
 	}
 	if boot {
-		return bootOne(cfg, gh)
+		return bootOne(cfg, svc)
 	}
 	return nil
 }
 
-// bootOne boots one machine and waits for its runner to connect to GitHub.
+// bootOne boots one machine and waits for its runner to connect.
 // The runner carries only a label no workflow asks for, so it never takes a
 // job, and it uses the slot after the pool's last, so it can run beside the
 // pool.
-func bootOne(cfg config, gh *GitHub) error {
+func bootOne(cfg config, svc service) error {
 	fmt.Println("\nBooting one machine to see its runner connect. This can take a few minutes.")
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	defer cancel()
 	name := fmt.Sprintf("%s-%s-%d-check", cfg.Host, cfg.Pool, cfg.Size)
-	id, jit, err := gh.JITConfig(ctx, name, []string{"self-hosted", "testpilot-check"})
+	reg, err := svc.Start(ctx, name, []string{"self-hosted", "testpilot-check"})
 	if err != nil {
 		return err
 	}
-	defer gh.DeleteRunner(context.WithoutCancel(ctx), id)
+	defer svc.Stop(context.WithoutCancel(ctx), reg)
 
 	var ready atomic.Bool
-	err = backend(ctx, cfg, name, jit, cfg.Size, func(s string) {
+	err = backend(ctx, cfg, name, reg.key, cfg.Size, func(s string) {
 		if strings.Contains(s, "Listening for Jobs") {
 			ready.Store(true)
 			cancel()
 		}
 	})
 	if !ready.Load() {
-		return fmt.Errorf("the runner never connected to GitHub. Its output is above.\n%v", err)
+		return fmt.Errorf("the runner never connected. Its output is above.\n%v", err)
 	}
-	fmt.Println("A machine booted, its runner connected to GitHub, and both are gone again.")
+	fmt.Println("A machine booted, its runner connected, and both are gone again.")
 	return nil
 }
 
@@ -173,8 +173,9 @@ func showConfig(files []string) error {
 	w.Flush()
 	fmt.Print(`
 Durations take Go syntax such as 90s or 1h30m, a plain number of
-milliseconds, or days written as 30d. Any other variable, such as IMAGE
-or CPUS, is passed to the backend. See testpilot help backends.
+milliseconds, or days written as 30d. Variables that start with SERVICE_
+are for the service alone, and any other, such as IMAGE or CPUS, is passed
+to the backend. See testpilot help services and testpilot help backends.
 `)
 	return nil
 }

@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
@@ -17,6 +16,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -75,8 +75,8 @@ func newGitHub(t *testing.T, fake *fakeGitHub) *GitHub {
 	return &GitHub{API: srv.URL, Target: "acme", AppID: "1", InstallID: "42", GroupID: 1, Key: key, HTTP: srv.Client()}
 }
 
-// script writes a backend, in shell or, on Windows, in PowerShell.
-func script(t *testing.T, sh, ps1 string) string {
+// writeScript writes a program, in shell or, on Windows, in PowerShell.
+func writeScript(t *testing.T, sh, ps1 string) string {
 	name, body := "backend.sh", "#!/bin/sh\n"+sh+"\n"
 	if runtime.GOOS == "windows" {
 		name, body = "backend.ps1", ps1+"\n"
@@ -98,9 +98,9 @@ func TestOnce(t *testing.T) {
 	out := filepath.Join(t.TempDir(), "out")
 	t.Setenv("GITHUB_APP_KEY", "/secret.pem")
 	t.Setenv("GITHUB_TOKEN", "kept")
-	cfg := testConfig(script(t,
-		`echo "$TESTPILOT_NAME $TESTPILOT_SLOT $TESTPILOT_JIT ${GITHUB_APP_KEY:-hidden} $GITHUB_TOKEN $IMAGE" > `+out,
-		`$k = if ($env:GITHUB_APP_KEY) { $env:GITHUB_APP_KEY } else { 'hidden' }; "$env:TESTPILOT_NAME $env:TESTPILOT_SLOT $env:TESTPILOT_JIT $k $env:GITHUB_TOKEN $env:IMAGE" | Set-Content -Encoding ascii '`+out+`'`))
+	cfg := testConfig(writeScript(t,
+		`echo "$TESTPILOT_NAME $TESTPILOT_SLOT $TESTPILOT_KEY ${GITHUB_APP_KEY:-hidden} $GITHUB_TOKEN $IMAGE" > `+out,
+		`$k = if ($env:GITHUB_APP_KEY) { $env:GITHUB_APP_KEY } else { 'hidden' }; "$env:TESTPILOT_NAME $env:TESTPILOT_SLOT $env:TESTPILOT_KEY $k $env:GITHUB_TOKEN $env:IMAGE" | Set-Content -Encoding ascii '`+out+`'`))
 	cfg.Env = []string{"IMAGE=runner-linux"}
 
 	if err := once(t.Context(), cfg, gh, "srv-a-linux-3-abc", 3); err != nil {
@@ -121,7 +121,7 @@ func TestOnce(t *testing.T) {
 }
 
 func TestTimeoutStopsBackend(t *testing.T) {
-	cfg := testConfig(script(t, "sleep 60", "Start-Sleep 60"))
+	cfg := testConfig(writeScript(t, "sleep 60", "Start-Sleep 60"))
 	cfg.Timeout = 200 * time.Millisecond
 	start := time.Now()
 	if err := backend(t.Context(), cfg, "x", "jit", 0, func(string) {}); err == nil {
@@ -134,7 +134,7 @@ func TestTimeoutStopsBackend(t *testing.T) {
 
 func TestIdleRunnerExpires(t *testing.T) {
 	gh := newGitHub(t, &fakeGitHub{})
-	cfg := testConfig(script(t, "sleep 60", "Start-Sleep 60"))
+	cfg := testConfig(writeScript(t, "sleep 60", "Start-Sleep 60"))
 	cfg.TTL = 300 * time.Millisecond
 	start := time.Now()
 	if err := once(t.Context(), cfg, gh, "idle", 0); err != nil {
@@ -147,7 +147,7 @@ func TestIdleRunnerExpires(t *testing.T) {
 
 func TestBusyRunnerIsNotExpired(t *testing.T) {
 	gh := newGitHub(t, &fakeGitHub{busy: true})
-	cfg := testConfig(script(t, "sleep 1", "Start-Sleep 1"))
+	cfg := testConfig(writeScript(t, "sleep 1", "Start-Sleep 1"))
 	cfg.TTL = 100 * time.Millisecond
 	start := time.Now()
 	once(t.Context(), cfg, gh, "busy", 0)
@@ -187,7 +187,7 @@ func TestRunRecord(t *testing.T) {
 
 func TestRunLog(t *testing.T) {
 	gh := newGitHub(t, &fakeGitHub{})
-	cfg := testConfig(script(t,
+	cfg := testConfig(writeScript(t,
 		`echo "Listening for Jobs"; echo "::testpilot:: REPOSITORY=acme/api"; echo "::testpilot:: RUN_ID=42"; echo "::testpilot:: RUN_ATTEMPT=1"; echo "boot noise" >&2; echo "Job test completed with result: Succeeded"`,
 		`"Listening for Jobs"; "::testpilot:: REPOSITORY=acme/api"; "::testpilot:: RUN_ID=42"; "::testpilot:: RUN_ATTEMPT=1"; [Console]::Error.WriteLine("boot noise"); "Job test completed with result: Succeeded"`))
 	cfg.LogDir = t.TempDir()
@@ -261,10 +261,10 @@ func TestLoadReportsEveryProblem(t *testing.T) {
 	}
 }
 
-func TestCountRunners(t *testing.T) {
-	n, err := newGitHub(t, &fakeGitHub{}).CountRunners(context.Background())
-	if err != nil || n != 7 {
-		t.Errorf("CountRunners = %d, %v", n, err)
+func TestCheck(t *testing.T) {
+	found, err := newGitHub(t, &fakeGitHub{}).Check(t.Context())
+	if err != nil || !strings.Contains(found, "7 registered") {
+		t.Errorf("Check = %q, %v", found, err)
 	}
 }
 
@@ -282,7 +282,7 @@ func TestQueueTime(t *testing.T) {
 }
 
 func TestHelpTopics(t *testing.T) {
-	for _, topic := range []string{"testpilot", "setup", "backends", "images", "labels", "logs", "security"} {
+	for _, topic := range []string{"testpilot", "setup", "backends", "services", "images", "labels", "logs", "security"} {
 		if _, err := helpFiles.ReadFile("help/" + topic + ".txt"); err != nil {
 			t.Errorf("help %s: %v", topic, err)
 		}
@@ -295,7 +295,7 @@ func TestLabelsIncludeSelfHosted(t *testing.T) {
 	os.WriteFile(key, pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(k)}), 0o600)
 	vars := map[string]string{
 		"GITHUB_TARGET": "acme", "GITHUB_APP_ID": "1", "GITHUB_INSTALLATION_ID": "2", "GITHUB_APP_KEY": key,
-		"POOL": "linux", "RUN": script(t, "true", "exit 0"), "LOG_DIR": "off", "IMAGE": "runner-linux",
+		"POOL": "linux", "RUN": writeScript(t, "true", "exit 0"), "LOG_DIR": "off", "IMAGE": "runner-linux",
 	}
 	for in, want := range map[string]string{
 		"linux,x64":             "self-hosted linux x64",
@@ -322,7 +322,7 @@ func TestLabelsIncludeSelfHosted(t *testing.T) {
 
 func TestReadFiles(t *testing.T) {
 	dir := t.TempDir()
-	host, pool := filepath.Join(dir, "github.env"), filepath.Join(dir, "linux.env")
+	host, pool := filepath.Join(dir, "host.env"), filepath.Join(dir, "linux.env")
 	os.WriteFile(host, []byte("# host\nGITHUB_TARGET=acme\nSIZE=1\n"), 0o600)
 	os.WriteFile(pool, []byte("export SIZE=3\n\nLABELS=\"linux, x64\"\nIMAGE='a b'\n"), 0o600)
 	vars, err := readFiles([]string{host, pool})
@@ -336,5 +336,137 @@ func TestReadFiles(t *testing.T) {
 	os.WriteFile(pool, []byte("SIZE 3\n"), 0o600)
 	if _, err := readFiles([]string{pool}); err == nil || !strings.Contains(err.Error(), "linux.env:1") {
 		t.Errorf("a bad line gave %v", err)
+	}
+}
+
+// A service script works as help services says, and its settings stay out
+// of the machine.
+func TestServiceScript(t *testing.T) {
+	dir := t.TempDir()
+	calls, machine := filepath.Join(dir, "calls"), filepath.Join(dir, "machine")
+	path := writeScript(t,
+		`echo "$1 $TESTPILOT_NAME labels=$TESTPILOT_LABELS key=$TESTPILOT_KEY $SERVICE_TOKEN" >> `+calls+`
+		[ "$1" = stop ] && [ "$IMAGE" = busy ] && { echo "the runner is busy" >&2; exit 1; }
+		[ "$1" = stop ] || echo "one job key"`,
+		`"$($args[0]) $env:TESTPILOT_NAME labels=$env:TESTPILOT_LABELS key=$env:TESTPILOT_KEY $env:SERVICE_TOKEN" | Add-Content -Encoding ascii '`+calls+`'
+		if ($args[0] -eq 'stop' -and $env:IMAGE -eq 'busy') { [Console]::Error.WriteLine('the runner is busy'); exit 1 }
+		if ($args[0] -ne 'stop') { 'one job key' }`)
+	t.Setenv("SERVICE_SECRET", "leaked")
+	vars := map[string]string{
+		"SERVICE": path, "SERVICE_TOKEN": "s3cret", "POOL": "linux", "LABELS": "linux", "LOG_DIR": "off",
+		"RUN": writeScript(t, `echo "$TESTPILOT_KEY [$SERVICE_TOKEN$SERVICE_SECRET]" > `+machine,
+			`"$env:TESTPILOT_KEY [$env:SERVICE_TOKEN$env:SERVICE_SECRET]" | Set-Content -Encoding ascii '`+machine+`'`),
+	}
+	cfg, svc, err := load(vars)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Labels = []string{"self-hosted", "linux"}
+	if err := once(t.Context(), cfg, svc, "srv-a-linux-0-abc", 0); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := os.ReadFile(calls)
+	want := "start srv-a-linux-0-abc labels=self-hosted,linux key= s3cret\nstop srv-a-linux-0-abc labels= key=one job key s3cret"
+	if got := strings.TrimSpace(strings.ReplaceAll(string(got), "\r", "")); got != want {
+		t.Errorf("the service saw\n%s\nwant\n%s", got, want)
+	}
+	if got, _ := os.ReadFile(machine); strings.TrimSpace(string(got)) != "one job key []" {
+		t.Errorf("the machine saw %q, want the key and none of the service's settings", got)
+	}
+
+	vars["IMAGE"] = "busy"
+	_, svc, _ = load(vars)
+	if err := svc.Stop(t.Context(), runner{name: "x"}); err == nil || !strings.Contains(err.Error(), "the runner is busy") {
+		t.Errorf("stopping a busy runner gave %v", err)
+	}
+}
+
+// fakeService answers as Forgejo does, and as http.sh expects.
+func fakeService(t *testing.T) (url string, busy *atomic.Bool) {
+	busy = new(atomic.Bool)
+	var gone atomic.Bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if a := r.Header.Get("Authorization"); a != "Bearer s3cret" && a != "token s3cret" {
+			http.Error(w, "bad token", http.StatusUnauthorized)
+			return
+		}
+		forgejo := strings.HasPrefix(r.URL.Path, "/api/v1/orgs/acme/actions/runners")
+		switch {
+		case r.Method == "POST" && forgejo:
+			var body struct {
+				Name      string
+				Ephemeral bool
+			}
+			json.NewDecoder(r.Body).Decode(&body)
+			if body.Name != "srv-a-linux-0-abc" || !body.Ephemeral {
+				t.Errorf("Forgejo was sent %+v", body)
+			}
+			io.WriteString(w, `{"id": 7, "uuid": "u-u", "token": "tok"}`)
+		case r.Method == "POST":
+			io.WriteString(w, "key "+r.FormValue("name")+" "+r.FormValue("labels")+"\n")
+		case gone.Load() && r.URL.Path != "/runners" && !strings.HasSuffix(r.URL.Path, "/actions/runners"):
+			http.NotFound(w, r)
+		case r.Method == "DELETE":
+			if busy.Load() && forgejo {
+				t.Error("a busy Forgejo runner was deleted")
+			}
+			if busy.Load() {
+				http.Error(w, "busy", http.StatusConflict)
+				return
+			}
+			gone.Store(true)
+			w.WriteHeader(http.StatusNoContent)
+		case busy.Load():
+			io.WriteString(w, `{"status": "active"}`)
+		default:
+			io.WriteString(w, `{"status": "idle"}`)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv.URL, busy
+}
+
+// Every script in services must do what Testpilot asks of it.
+func TestServices(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the scripts need bash")
+	}
+	keys := map[string]string{
+		"http.sh":    "key srv-a-linux-0-abc self-hosted,my label",
+		"forgejo.sh": "7 u-u tok URL self-hosted my label",
+	}
+	paths, _ := filepath.Glob("services/*.sh")
+	if len(paths) != len(keys) {
+		t.Errorf("services holds %v, and only %d of them are tested", paths, len(keys))
+	}
+	for _, path := range paths {
+		url, busy := fakeService(t)
+		s := script{path, []string{"SERVICE_URL=" + url + "/", "SERVICE_TOKEN=s3cret", "SERVICE_SCOPE=orgs/acme"}}
+		ctx := t.Context()
+
+		r, err := s.Start(ctx, "srv-a-linux-0-abc", []string{"self-hosted", "my label"})
+		if want := strings.Replace(keys[filepath.Base(path)], "URL", url, 1); err != nil || r.key != want {
+			t.Errorf("%s start gave %q, %v, want %q", path, r.key, err, want)
+		}
+		busy.Store(true)
+		if s.Stop(ctx, r) == nil {
+			t.Errorf("%s stopped a busy runner", path)
+		}
+		busy.Store(false)
+		for range 2 {
+			if err := s.Stop(ctx, r); err != nil {
+				t.Errorf("%s stop gave %v", path, err)
+			}
+		}
+		if _, err := s.Check(ctx); err != nil {
+			t.Errorf("%s check gave %v", path, err)
+		}
+		s.env[1] = "SERVICE_TOKEN=wrong"
+		if _, err := s.Start(ctx, "x", nil); err == nil {
+			t.Errorf("%s start accepted a bad token", path)
+		}
+		if _, err := s.Check(ctx); err == nil {
+			t.Errorf("%s check accepted a bad token", path)
+		}
 	}
 }

@@ -1,5 +1,5 @@
 # One instance runs one pool. systemctl enable --now testpilot@linux reads
-# /etc/testpilot/github.env and /etc/testpilot/pools/linux.env, and keeps run
+# /etc/testpilot/host.env and /etc/testpilot/pools/linux.env, and keeps run
 # logs in /var/lib/testpilot/logs.
 [Unit]
 Description=Testpilot runner pool %i
@@ -12,7 +12,7 @@ Group=testpilot
 WorkingDirectory=/var/lib/testpilot
 Environment=TMPDIR=/var/lib/testpilot/tmp
 ExecStartPre=+/usr/bin/install -d -o testpilot -g testpilot /var/lib/testpilot/tmp
-ExecStart=/usr/local/bin/testpilot run /etc/testpilot/github.env /etc/testpilot/pools/%i.env
+ExecStart=/usr/local/bin/testpilot run /etc/testpilot/host.env /etc/testpilot/pools/%i.env
 Restart=always
 RestartSec=10
 KillMode=mixed

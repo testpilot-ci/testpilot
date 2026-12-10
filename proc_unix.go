@@ -8,16 +8,16 @@ import (
 	"syscall"
 )
 
-func command(ctx context.Context, path string) *exec.Cmd {
-	return exec.CommandContext(ctx, path)
+func command(ctx context.Context, path string, args ...string) *exec.Cmd {
+	return exec.CommandContext(ctx, path, args...)
 }
 
-func findBackend(path string) error {
+func findProgram(path string) error {
 	_, err := exec.LookPath(path)
 	return err
 }
 
-// ownGroup runs the backend in a process group of its own, so that stopping
+// ownGroup runs a script in a process group of its own, so that stopping
 // it stops everything it started. It gets SIGTERM first, to clean up.
 func ownGroup(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}

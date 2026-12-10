@@ -1,17 +1,18 @@
 Each runner takes one job on a machine made for it, and the machine is
 destroyed afterwards. Nothing a job leaves behind reaches the next job.
 
-The GitHub App's key stays with Testpilot and is removed from the
-backend's environment. A job sees only its own runner configuration,
-which GitHub accepts once. Give each host its own key, and delete the key
-on GitHub if the host is ever lost.
+The GitHub App's key, and every setting that starts with SERVICE_, stay
+with Testpilot and are removed from the backend's environment. A job sees
+only its own runner configuration, which GitHub and Forgejo accept once.
+Give each host its own key, and delete the key on GitHub if the host is
+ever lost.
 
-Testpilot opens no ports. It calls GitHub over HTTPS, and nothing calls
-it. The rules in deploy/testpilot.nft keep containers and QEMU guests off
-the local network and off the host itself. On a Mac, TART_ARGS set to
---net-softnet does the same for tart. On Windows, give Hyper-V guests a
-switch of their own and block it from the local network in Windows
-Firewall, since the Default Switch can reach it.
+Testpilot opens no ports. It calls the service over HTTPS, and nothing
+calls it. The rules in deploy/testpilot.nft keep containers and QEMU
+guests off the local network and off the host itself. On a Mac,
+TART_ARGS set to --net-softnet does the same for tart. On Windows, give
+Hyper-V guests a switch of their own and block it from the local network
+in Windows Firewall, since the Default Switch can reach it.
 
 Keep the runner group to private repositories. On a public repository
 anyone can open a pull request, and a self-hosted runner would run their
