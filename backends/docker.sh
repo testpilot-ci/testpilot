@@ -8,7 +8,7 @@ set -euo pipefail
 : "${IMAGE:?set IMAGE to a runner image, such as testpilot/runner-linux}"
 kept=testpilot/kept:$TESTPILOT_NAME
 
-# Each slot has cores of its own, or shares them all if there are too few.
+# Each slot has cores of its own, if there are enough.
 cpus=${CPUS:-4}
 args=(--network "${NETWORK:-testpilot}" --init --cpus "$cpus" --memory "${MEMORY:-8192}m" --pids-limit 8192 --log-driver none)
 mine=$(cores "$cpus") && args+=(--cpuset-cpus "$mine")

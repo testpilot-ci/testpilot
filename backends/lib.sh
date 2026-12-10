@@ -14,16 +14,18 @@ ssh_opts=(-i "$SSH_KEY" -o IdentitiesOnly=yes -o StrictHostKeyChecking=no
 # cores prints a slot's own share of the cores, so that a job sees the right
 # count in nproc and slots do not crowd each other. They come in order from
 # the cores Testpilot may run on, starting at FIRST_CPU, and may have gaps in
-# their numbers. It fails if there are too few.
+# their numbers. Slots share when there are too few for all of them, and it
+# fails if there are too few for one.
 cores() {
-  local range cpu allowed=() mine
+  local range cpu i allowed=() mine=()
   for range in $(taskset -cp $$ | sed 's/.*: //; s/,/ /g'); do
     for cpu in $(seq "${range%-*}" "${range#*-}"); do
       if (( cpu >= ${FIRST_CPU:-0} )); then allowed+=("$cpu"); fi
     done
   done
-  mine=("${allowed[@]:TESTPILOT_SLOT * $1:$1}")
-  (( ${#mine[@]} == $1 )) && (IFS=,; echo "${mine[*]}")
+  (( ${#allowed[@]} >= $1 )) || return
+  for (( i = 0; i < $1; i++ )); do mine+=("${allowed[(TESTPILOT_SLOT * $1 + i) % ${#allowed[@]}]}"); done
+  (IFS=,; echo "${mine[*]}")
 }
 
 # qemu_machine sets machine to the start of a QEMU command for a guest of

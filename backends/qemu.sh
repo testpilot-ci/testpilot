@@ -44,6 +44,22 @@ if [ -n "${FIRST_CPU:-}" ] && mine=$(cores "${CPUS:-4}"); then machine=(taskset 
 cache=unsafe
 boot() { exec "${machine[@]}" -drive "file=$1,if=${DISK_IF:-virtio},cache=$cache" "${@:2}"; }
 
+# spread keeps each of the guest's cores on one of the host's. Linux does not
+# spread work over cores set aside with isolcpus, so it would all end up on the
+# first. They are up soon after QEMU starts.
+spread() {
+  local core thread i=0
+  for core in ${mine//,/ }; do
+    for _ in $(seq 50); do
+      thread=$(grep -ls "^CPU $i/" "/proc/$qpid/task/"*/comm || true)
+      [ -z "$thread" ] || break
+      sleep 0.1
+    done
+    [ -z "$thread" ] || taskset -cp "$core" "$(basename "${thread%/comm}")" >/dev/null
+    i=$((i + 1))
+  done
+}
+
 # testpilot open wants a shell in a copy of a machine that was kept.
 if [ "${1:-}" = open ]; then
   old=$kept/$TESTPILOT_NAME
@@ -99,6 +115,7 @@ if [ "${INSTANT:-off}" = on ]; then
   clone "$saved/disk" "$work/disk"
   boot "$work/disk" -incoming "exec:cat '$saved/memory'" &
   qpid=$!
+  spread
   # It answers within a second or so.
   patience=1 guest_wait "$qpid" || { rm -f "$saved/like"; exit 1; }
   echo "$(date +%s.%N) $(head -c 32 /dev/urandom | base64)" | guest "$wake"
@@ -106,17 +123,9 @@ else
   clone "$DISK" "$work/disk"
   boot "$work/disk" &
   qpid=$!
+  spread
   guest_wait "$qpid"
 fi
-
-# Each of the guest's cores stays on one of the host's. Linux does not spread
-# work over cores set aside with isolcpus, so it would all end up on the first.
-i=0
-for core in ${mine//,/ }; do
-  thread=$(grep -ls "^CPU $i/" "/proc/$qpid/task/"*/comm || true)
-  [ -z "$thread" ] || taskset -cp "$core" "$(basename "${thread%/comm}")" >/dev/null
-  i=$((i + 1))
-done
 
 # testpilot try runs a command in a new machine.
 if [ "${1:-}" = try ]; then
