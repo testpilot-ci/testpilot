@@ -1,0 +1,28 @@
+Una tarea va a cualquier runner libre que tenga todas las etiquetas que
+pide.
+
+Los runners tienen las etiquetas de LABELS, además de self-hosted, el
+nombre de la máquina y el del grupo.
+
+Da a un grupo especial una sola etiqueta propia.
+
+    pools/linux.env      LABELS=linux,x64
+    pools/linux-vm.env   LABELS=vm
+
+Ahora las tareas normales se ejecutan en contenedores, y una tarea puede
+pedir una máquina virtual.
+
+    runs-on: [self-hosted, linux, x64]
+    runs-on: [self-hosted, vm]
+
+Errores comunes
+
+Una tarea que solo pide self-hosted puede acabar en cualquier grupo.
+
+Una tarea que pide linux y vm espera para siempre, porque ningún grupo
+tiene las dos.
+
+Un grupo de máquinas virtuales que también tiene linux y x64 se llena de
+tareas normales.
+
+Un grupo llamado linux tiene la etiqueta linux, diga lo que diga LABELS.

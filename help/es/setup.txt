@@ -1,0 +1,87 @@
+Necesitas una GitHub App, una máquina y un grupo. Para Forgejo o tu
+propio servicio git, empieza por testpilot help services.
+
+La GitHub App
+
+    1. Crea una App en los ajustes de desarrollador de tu organización, con
+       el webhook desactivado.
+    2. Dale el permiso de organización Self-hosted runners, de lectura y
+       escritura. Añade el permiso de repositorio Actions, de lectura, para
+       ver cuánto esperan las tareas.
+    3. Genera una clave privada para cada máquina.
+    4. Instala la App en tu organización. El ID de instalación está al final
+       de la dirección de esa página.
+    5. Crea un grupo de runners solo para repositorios privados. Su ID está
+       en la dirección de esa página.
+
+En una cuenta personal, GITHUB_TARGET es owner/repo, y la App necesita
+el permiso de repositorio Administration, de lectura y escritura, en
+lugar de Self-hosted runners.
+
+Pon tus datos en host.env.
+
+    GITHUB_TARGET=my-org
+    GITHUB_APP_ID=123456
+    GITHUB_INSTALLATION_ID=12345678
+    GITHUB_APP_KEY=/etc/testpilot/app.pem
+    GITHUB_RUNNER_GROUP_ID=3
+
+Linux
+
+Ejecuta esto en la carpeta que descargaste.
+
+    sudo useradd --system --create-home --home-dir /var/lib/testpilot testpilot
+    sudo usermod -aG docker,kvm testpilot
+    sudo install -m 755 testpilot /usr/local/bin/
+    sudo mkdir -p /opt/testpilot /etc/testpilot/pools
+    sudo cp -r backends services /opt/testpilot/
+    sudo cp deploy/testpilot@.service /etc/systemd/system/
+    sudo nft -f deploy/testpilot.nft
+
+Pon host.env y la clave en /etc/testpilot, donde solo el usuario
+testpilot pueda leerlos. Copia un grupo de deploy/pools a
+/etc/testpilot/pools. Después, inícialo.
+
+    sudo systemctl enable --now testpilot@linux
+    journalctl -fu testpilot@linux
+
+Mac
+
+Ejecuta esto en la carpeta que descargaste.
+
+    brew install openai/tools/tart qemu
+    sudo install -m 755 testpilot /usr/local/bin/
+    sudo mkdir -p /usr/local/opt/testpilot /usr/local/etc/testpilot/pools /usr/local/var/testpilot
+    sudo chown -R "$USER" /usr/local/opt/testpilot /usr/local/etc/testpilot /usr/local/var/testpilot
+    cp -r backends services /usr/local/opt/testpilot/
+    cp deploy/testpilot.plist ~/Library/LaunchAgents/testpilot.macos.plist
+
+Pon host.env y la clave en /usr/local/etc/testpilot, y un grupo en su
+carpeta pools. Después, inícialo y mantén el Mac despierto.
+
+    launchctl load -w ~/Library/LaunchAgents/testpilot.macos.plist
+    sudo pmset -c sleep 0 disablesleep 1
+
+Los runners se detienen cuando cierras la sesión, así que activa el
+inicio de sesión automático en Ajustes del Sistema.
+
+Windows
+
+Activa Hyper-V. Pon testpilot.exe, la carpeta backends, host.env y una
+carpeta pools en C:\testpilot. Después, haz que el grupo se inicie con
+el PC.
+
+    schtasks /create /tn testpilot-windows-hyperv /sc onstart /ru SYSTEM /tr "C:\testpilot\testpilot.exe run C:\testpilot\host.env C:\testpilot\pools\windows-hyperv.env"
+
+La versión de Linux también funciona en WSL2 con Windows 11.
+
+Tu primera tarea
+
+Crea una imagen para el grupo, como explica testpilot help images.
+Después, comprueba que una máquina arranca y se conecta.
+
+    testpilot check --boot host.env pools/linux.env
+
+Con el grupo en marcha, envíale una tarea.
+
+    runs-on: [self-hosted, linux, x64]

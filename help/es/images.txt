@@ -1,0 +1,116 @@
+Cada tarea parte de una imagen. Recibe una copia, así que la imagen
+nunca cambia.
+
+Contenedores Linux
+
+    docker build -t testpilot/runner-linux -f images/linux/Dockerfile images
+    docker network create -o com.docker.network.bridge.name=tp0 testpilot
+
+Máquinas Linux
+
+Ejecuta esto en una máquina Linux, y pon en DISK el archivo que crea.
+
+    images/build-qemu.sh vm_key ubuntu.qcow2
+
+Máquinas macOS
+
+Ejecuta esto en un Mac, y pon el nombre en IMAGE.
+
+    images/build-tart.sh vm_key testpilot-macos
+
+Ambos crean la clave si no tienes una. Para instalar lo que necesitan
+tus tareas, añade un script tuyo al final del comando. Ejecútalo de
+nuevo cuando quieras rehacer la imagen.
+
+Máquinas Windows
+
+    1. Instala Windows en un disco qcow2, con los controladores virtio
+       conectados.
+    2. Copia images/guest dentro. En PowerShell como administrador, ejecuta
+       setup-windows.ps1 con tu clave pública después de -PublicKey.
+    3. Instala lo que necesitan tus tareas y apágala.
+    4. Pon el archivo en DISK.
+
+Si aún no tienes una clave, crea una.
+
+    ssh-keygen -t ed25519 -N '' -f vm_key
+
+Otros sistemas Linux
+
+    1. Instala el sistema en un disco qcow2, con un usuario llamado runner
+       que tenga sudo sin contraseña.
+    2. Copia images/guest dentro, y ejecuta setup-unix.sh con tu clave
+       pública.
+    3. Apágala y pon el archivo en DISK.
+
+Hyper-V
+
+Hyper-V usa los mismos discos, guardados como .vhdx. Linux necesita
+además los servicios de integración de Hyper-V.
+
+Dispositivos de Apple
+
+La imagen de macOS trae simuladores de iPhone, iPad, Apple Watch, Apple
+TV y Vision Pro. Indica uno en tu tarea.
+
+    - run: xcodebuild test -scheme App -destination 'platform=iOS Simulator,name=iPhone 17'
+
+Esto los muestra todos.
+
+    xcrun simctl list devices available
+
+Android
+
+Android necesita una máquina Linux con virtualización anidada. Guarda
+esto como android.sh.
+
+    #!/bin/bash
+    set -e
+    sudo apt-get update
+    sudo apt-get install -y openjdk-21-jre-headless unzip libpulse0 libnss3 libxkbfile1 libx11-6 libgl1
+    sudo usermod -aG kvm runner
+    mkdir -p ~/android/cmdline-tools && cd ~/android/cmdline-tools
+    repo=https://dl.google.com/android/repository
+    zip=$(curl -fsSL $repo/repository2-3.xml | grep -o 'commandlinetools-linux-[0-9]*_latest.zip' | sort -V | tail -1)
+    curl -fsSL -o tools.zip $repo/$zip && unzip -q tools.zip && mv cmdline-tools latest
+    system='system-images;android-34;default;x86_64'
+    yes | latest/bin/sdkmanager --licenses >/dev/null || true
+    for part in platform-tools emulator "$system"; do
+      latest/bin/sdkmanager "$part" || latest/bin/sdkmanager "$part"
+    done
+    echo no | latest/bin/avdmanager create avd -n phone -k "$system"
+
+Crea la imagen y úsala en un grupo de qemu.sh.
+
+    images/build-qemu.sh vm_key android.qcow2 android.sh
+
+Inicia el teléfono en tu tarea antes de probar.
+
+    - run: |
+        ~/android/emulator/emulator -avd phone -no-window -no-audio -no-snapshot &
+        until [ "$(~/android/platform-tools/adb shell getprop sys.boot_completed)" = 1 ]; do sleep 2; done
+
+Para una tele, un reloj o un coche, elige otro sistema de sdkmanager
+--list.
+
+Tareas más rápidas
+
+Pon las herramientas y bibliotecas de tu proyecto en su imagen. Esta es
+una para Rust.
+
+    FROM testpilot/runner-linux
+    ENV PATH=/home/runner/.cargo/bin:$PATH CARGO_TARGET_DIR=/home/runner/target
+    RUN sudo apt-get update && sudo apt-get install -y build-essential
+    RUN curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal
+    COPY --chown=runner:runner . /home/runner/project
+    RUN cd /home/runner/project && cargo test --locked --no-run
+    RUN rm -rf /home/runner/project
+
+Usa el mismo comando de cargo que tus tareas, para que lo encuentren
+todo ya compilado. Después, pon el nuevo nombre en IMAGE y deja que cron
+la rehaga cada noche.
+
+    0 4 * * * cd ~/project && git pull -q --ff-only && docker build -q -t project-runner -f ci/Dockerfile . && docker image prune -f
+
+Créala solo desde tu rama principal, porque lo que hay en la imagen
+llega a todas las tareas.

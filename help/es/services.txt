@@ -1,0 +1,76 @@
+Un servicio es de donde vienen las tareas. Con GitHub no hace falta nada
+de esto. Para cualquier otro, pon en SERVICE uno de estos scripts.
+
+    forgejo.sh   Forgejo 15 o posterior, como Codeberg
+    http.sh      cualquier servicio con una pequeña API web
+
+Tus tareas no ven las opciones que empiezan por SERVICE_.
+
+Forgejo
+
+Crea un token de acceso en Forgejo. Después, pon esto en host.env en
+lugar de las opciones de GitHub.
+
+    SERVICE=/opt/testpilot/services/forgejo.sh
+    SERVICE_URL=https://codeberg.org
+    SERVICE_TOKEN=0123456789abcdef
+    SERVICE_SCOPE=orgs/my-org
+
+SERVICE_SCOPE puede ser orgs/NAME, repos/OWNER/REPO, user, o admin para
+todo el servidor. La máquina necesita curl y jq.
+
+Crea una imagen con el runner de Forgejo.
+
+    images/build-qemu.sh /etc/testpilot/vm_key /var/lib/testpilot/images/forgejo.qcow2 images/guest/setup-forgejo.sh
+
+Después, úsala en un grupo.
+
+    RUN=/opt/testpilot/backends/qemu.sh
+    DISK=/var/lib/testpilot/images/forgejo.qcow2
+    SSH_KEY=/etc/testpilot/vm_key
+    GUEST_CMD=start-forgejo
+
+Las tareas se ejecutan directamente en la máquina, sin contenedores. El
+runner de Forgejo no dice si una tarea terminó bien, así que los
+registros lo dejan en blanco.
+
+Si Forgejo está en tu red local, las reglas del cortafuegos lo bloquean.
+Permítelo en deploy/testpilot.nft, con esta línea encima de las reglas
+que descartan private4 en las cadenas forward y output.
+
+    ip daddr 192.168.1.5 tcp dport 443 accept
+
+Tu propio servicio
+
+Tu servicio responde a tres peticiones en SERVICE_URL. Cada una lleva
+SERVICE_TOKEN como token bearer.
+
+    GET /runners           responder con cualquier código de éxito
+    POST /runners          crear un runner con los campos name y labels del
+                           formulario, y responder con su clave en una línea
+    DELETE /runners/NAME   eliminar el runner, o responder 404 si ya no
+                           existe y 409 si está ocupado
+
+La máquina usa la clave para recoger una tarea. Haz que cada clave sirva
+una sola vez, porque la tarea puede leerla.
+
+Tu imagen necesita un runner que entienda la clave. Haz que imprima
+estas líneas para que Testpilot sepa cómo va.
+
+    Listening for Jobs
+    Running job: test
+    Job test completed with result: Succeeded
+
+Tu propio script
+
+Para conectar de otra forma, pon en SERVICE un programa tuyo. Testpilot
+lo ejecuta con una de estas palabras.
+
+    start   crear un runner llamado TESTPILOT_NAME con las etiquetas de
+            TESTPILOT_LABELS, e imprimir su clave en una línea
+    stop    eliminar el runner con TESTPILOT_NAME y TESTPILOT_KEY, pero
+            fallar si está ocupado
+    check   probar la conexión e imprimir lo que encontró
+
+Tiene un minuto, y debe salir con un error si algo va mal. Eliminar un
+runner que ya no existe no es un error.

@@ -1,0 +1,26 @@
+Testpilot registra cada runner en LOG_DIR, con una carpeta por día.
+
+    2026-12-09/runs.jsonl                 un registro por runner
+    2026-12-09/srv-a-linux-0-k3x9q2.log   todo lo que imprimió ese runner
+
+testpilot runs muestra los últimos. Para más, usa jq.
+
+    cat logs/*/runs.jsonl | jq 'select(.result == "Failed")'
+    cat logs/*/runs.jsonl | jq -s 'group_by(.pool) | map({pool: .[0].pool, runs: length})'
+    cat logs/*/runs.jsonl | jq -s 'group_by(.pool) | map({pool: .[0].pool, longest_wait: (map(.queue_ms) | max)})'
+
+Cada registro dice qué se ejecutó, dónde y cómo terminó. Estos campos
+son menos evidentes.
+
+    queue_ms   cuánto esperó la tarea, si la App puede leer Actions
+    boot_ms    cuánto tardó la máquina en arrancar
+    idle_ms    cuánto esperó una tarea
+    job_ms     cuánto duró la tarea
+    expired    si se reemplazó por estar inactivo
+    image_id   qué versión de la imagen usó
+
+La propia máquina informa de qué tarea ejecutó, así que toma el
+repositorio, el commit y demás como una pista. El resto viene de
+Testpilot y GitHub.
+
+Los registros más antiguos que LOG_RETENTION se eliminan.

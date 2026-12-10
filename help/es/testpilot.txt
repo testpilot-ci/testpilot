@@ -1,0 +1,31 @@
+Testpilot convierte tus propias máquinas en runners de CI. Cada tarea
+recibe un contenedor o una máquina virtual nuevos, que se eliminan
+cuando termina.
+
+    testpilot run file...            iniciar un grupo
+    testpilot check file...          comprobar su configuración y conexión
+    testpilot check --boot file...   además, arrancar una máquina
+    testpilot config [file...]       mostrar todas las opciones
+    testpilot runs [n] [file...]     ver las últimas n ejecuciones, o 20
+    testpilot help topic             leer sobre un tema
+
+Un grupo es un conjunto de runners iguales. Su configuración viene de
+dos archivos, host.env para toda la máquina y otro para el grupo.
+
+    cd /etc/testpilot
+    testpilot check host.env pools/linux.env
+    testpilot run host.env pools/linux.env
+
+Cada línea es NOMBRE=valor, y si algo se repite vale el último archivo.
+No se leen las variables de tu terminal.
+
+Los temas son
+
+    setup      instalar Testpilot y conectar GitHub
+    backends   elegir dónde se ejecutan las tareas
+    services   usar Forgejo o tu propio servicio git
+    images     preparar máquinas y probar en teléfonos
+    labels     elegir qué tareas recibe un grupo
+    logs       ver qué se ejecutó
+    security   cómo se protegen tus máquinas
+    config     todas las opciones

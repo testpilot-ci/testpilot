@@ -29,6 +29,13 @@ before you write it. These are usually declined, however well made.
 Prose in help text and comments is written plainly, in short sentences,
 without colons or dashes to join clauses.
 
+## Translating the help
+
+The help in another language lives in a folder named for it, such as
+`help/es` for Spanish. Copy a file from `help` into it and translate the
+words, leaving the commands as they are. Topics with no file there show in
+English. Read yours with `LC_ALL=es ./testpilot help setup`.
+
 ## Commits and pull requests
 
 Keep commits small and their messages short and plain, such as
