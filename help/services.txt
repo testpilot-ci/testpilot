@@ -13,7 +13,7 @@ of the GitHub settings.
 
     SERVICE=/opt/testpilot/services/forgejo.sh
     SERVICE_URL=https://codeberg.org
-    SERVICE_TOKEN=the access token
+    SERVICE_TOKEN=0123456789abcdef
     SERVICE_SCOPE=orgs/my-org
 
 SERVICE_SCOPE can be orgs/NAME, repos/OWNER/REPO, user, or admin for the

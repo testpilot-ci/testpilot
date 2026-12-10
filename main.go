@@ -15,6 +15,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -231,7 +232,17 @@ func help(args []string) error {
 	if topic == "config" {
 		return showConfig(nil)
 	}
-	b, err := helpFiles.ReadFile("help/" + topic + ".txt")
+	// The folder help/es holds the help in Spanish, and so on.
+	lang, _, _ := strings.Cut(cmp.Or(os.Getenv("LC_ALL"), os.Getenv("LC_MESSAGES"), os.Getenv("LANG")), ".")
+	lang = strings.ReplaceAll(lang, "_", "-")
+	short, _, _ := strings.Cut(lang, "-")
+	var b []byte
+	var err error
+	for _, dir := range []string{lang, short, ""} {
+		if b, err = helpFiles.ReadFile(path.Join("help", dir, topic+".txt")); err == nil {
+			break
+		}
+	}
 	if err != nil {
 		return fmt.Errorf("there is no help on %q. Run testpilot help to see the topics.", topic)
 	}

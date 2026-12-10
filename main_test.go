@@ -7,10 +7,12 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"io"
+	"io/fs"
 	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -285,6 +287,37 @@ func TestHelpTopics(t *testing.T) {
 	for _, topic := range []string{"testpilot", "setup", "backends", "services", "images", "labels", "logs", "security"} {
 		if _, err := helpFiles.ReadFile("help/" + topic + ".txt"); err != nil {
 			t.Errorf("help %s: %v", topic, err)
+		}
+	}
+}
+
+// A translation may change the words of the help but not its commands.
+func TestTranslations(t *testing.T) {
+	commands := func(b []byte) (found []string) {
+		for line := range strings.Lines(string(b)) {
+			line, ok := strings.CutPrefix(line, "    ")
+			if ok && line[0] != ' ' {
+				line, _, _ = strings.Cut(strings.TrimSpace(line), "  ")
+				if line[0] >= '1' && line[0] <= '9' && strings.Contains(line, ". ") {
+					line = line[:2]
+				}
+				found = append(found, line)
+			}
+		}
+		return found
+	}
+	names, _ := fs.Glob(helpFiles, "help/*/*.txt")
+	if len(names) == 0 {
+		t.Fatal("no translations are built in")
+	}
+	for _, name := range names {
+		other, _ := helpFiles.ReadFile(name)
+		english, err := helpFiles.ReadFile("help/" + path.Base(name))
+		if err != nil {
+			t.Errorf("%s translates a topic that does not exist", name)
+		}
+		if got, want := commands(other), commands(english); !slices.Equal(got, want) {
+			t.Errorf("the commands in %s differ from the English\ngot  %q\nwant %q", name, got, want)
 		}
 	}
 }

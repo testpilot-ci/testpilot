@@ -1,0 +1,39 @@
+Un backend arranca una máquina, ejecuta una tarea en ella y la elimina.
+Cada grupo indica el suyo en RUN.
+
+    docker.sh    contenedores Linux en Linux, listos en segundos
+    qemu.sh      máquinas Linux y Windows, en Linux o en un Mac
+    hyperv.ps1   máquinas Linux y Windows, en Windows
+    tart.sh      máquinas macOS y Linux, en un Mac
+
+Las opciones de cada script están al principio del archivo. Para pasar
+un grupo a otro sistema, cambia RUN y su imagen, y reinícialo.
+
+Compartir una máquina
+
+Da a cada grupo de qemu.sh su propio BASE_PORT, y a cada grupo de
+docker.sh su propio FIRST_CPU. Apple permite dos máquinas macOS a la vez
+en un Mac.
+
+Otros sistemas
+
+El runner de GitHub funciona en Linux, Windows y macOS. Para probar en
+otro sistema, como FreeBSD, ejecútalo en una máquina virtual dentro de
+una tarea de Linux.
+
+Tu propio backend
+
+Un backend puede ser cualquier programa. Testpilot lo inicia con estas
+variables, además de tu configuración.
+
+    TESTPILOT_NAME   un nombre para la máquina
+    TESTPILOT_KEY    la clave de un solo uso que necesita su runner
+    TESTPILOT_SLOT   su puesto en el grupo, contando desde 0
+
+El runner termina cuando el programa sale. Si supera JOB_TIMEOUT, se le
+pide que pare y tiene dos minutos para limpiar. En Windows se cierra al
+instante.
+
+Para registrar qué imagen usó, imprime una línea como esta.
+
+    ::testpilot:: IMAGE_ID=sha256:1234
