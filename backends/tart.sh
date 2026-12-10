@@ -13,6 +13,13 @@ trap 'exit 143' TERM INT
 tart clone "$IMAGE" "$vm"
 tart set "$vm" --cpu "${CPUS:-4}" --memory "${MEMORY_MB:-8192}"
 # shellcheck disable=SC2086
-tart run --no-graphics ${TART_ARGS:-} "$vm" >/dev/null 2>&1 &
+tart run --no-graphics ${TART_ARGS:-} "$vm" >/dev/null &
+pid=$!
 
-guest_run "$(tart ip --wait 180 "$vm")" 22
+# Stop early if the machine does not start, rather than wait for its address.
+for _ in $(seq 90); do
+  kill -0 "$pid" 2>/dev/null || { echo "the VM exited while booting" >&2; exit 1; }
+  ip=$(tart ip "$vm" 2>/dev/null) && break
+  sleep 2
+done
+guest_run "${ip:?the VM has no address}" 22 "$pid"
