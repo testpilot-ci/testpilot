@@ -3,11 +3,11 @@
 # DISK, which is deleted afterwards. Guests of the host's own ARCH run at full
 # speed, with KVM on Linux and HVF on a Mac, and others are emulated. On Linux,
 # FIRST_CPU gives each slot cores of its own, if there are enough.
-# Settings are DISK, ARCH (the host's), CPUS (4), FIRST_CPU, MEMORY (8G),
-# BASE_PORT (2200), DISK_IF (virtio), QEMU_BIN, QEMU_ARGS, those in lib.sh,
-# SHARE, a folder that jobs on Linux find at /share, KEEP, how many machines
-# with failed jobs to keep, and INSTANT (off), which starts Linux machines by
-# resuming a saved one.
+# Settings are DISK, ARCH (the host's), CPUS (4), FIRST_CPU, MEMORY in MB
+# (8192), BASE_PORT (2200), DISK_IF (virtio), QEMU_BIN, QEMU_ARGS, those in
+# lib.sh, SHARE, a folder that jobs on Linux find at /share, KEEP, how many
+# machines with failed jobs to keep, and INSTANT (off), which starts Linux
+# machines by resuming a saved one.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/lib.sh"
@@ -29,17 +29,38 @@ clone() { qemu-img create -q -f qcow2 -F qcow2 -b "$1" "$2"; }
 # reachable from the host, on 127.0.0.1.
 qemu_machine
 # shellcheck disable=SC2206
-machine+=(-smp "${CPUS:-4}" -m "${MEMORY:-8G}" -display none
+machine+=(-name testpilot,debug-threads=on -smp "${CPUS:-4}" -m "${MEMORY:-8192}M" -display none
   -nic "user,model=virtio-net-pci,hostfwd=tcp:$host:$port-:22" ${QEMU_ARGS:-})
 if [ -n "${SHARE:-}" ]; then
   machine+=(-virtfs "local,path=$SHARE,mount_tag=share,security_model=mapped-xattr")
   GUEST_CMD="sudo mkdir -p /share && sudo mount -t 9p -o trans=virtio,msize=262144 share /share && $GUEST_CMD"
 fi
+
 # A saved machine is only good for ones just like it, whatever their slot.
 like="$(uname -r) $DISK ${DISK_IF:-} ${machine[*]/$port/}"
+mine=
 if [ -n "${FIRST_CPU:-}" ] && mine=$(cores "${CPUS:-4}"); then machine=(taskset -c "$mine" "${machine[@]}"); fi
-# boot starts the machine on the disk $1.
-boot() { exec "${machine[@]}" -drive "file=$1,if=${DISK_IF:-virtio}" "${@:2}"; }
+
+# boot starts the machine on the disk $1. Most disks are soon thrown away, so
+# the host need not wait until their data is safe, which is much faster.
+cache=unsafe
+boot() { exec "${machine[@]}" -drive "file=$1,if=${DISK_IF:-virtio},cache=$cache" "${@:2}"; }
+
+# spread keeps each of the guest's cores on one of the host's. Linux does not
+# spread work over cores set aside with isolcpus, so it would all end up on the
+# first. They are up soon after QEMU starts.
+spread() {
+  local core thread i=0
+  for core in ${mine//,/ }; do
+    for _ in $(seq 50); do
+      thread=$(grep -ls "^CPU $i/" "/proc/$qpid/task/"*/comm || true)
+      [ -z "$thread" ] || break
+      sleep 0.1
+    done
+    [ -z "$thread" ] || taskset -cp "$core" "$(basename "${thread%/comm}")" >/dev/null
+    i=$((i + 1))
+  done
+}
 
 # testpilot open wants a shell in a copy of a machine that was kept.
 if [ "${1:-}" = open ]; then
@@ -67,7 +88,7 @@ save() {
     clone "$DISK" "$saved/disk"
     mkfifo "$saved/monitor"
     exec 9<>"$saved/monitor"
-    boot "$saved/disk" -monitor stdio <&9 >/dev/null 8>&- &
+    cache=writeback boot "$saved/disk" -monitor stdio <&9 >/dev/null 8>&- &
     qpid=$!
     guest_wait "$qpid"
     guest 'systemctl is-system-running --wait >/dev/null; sync' </dev/null
@@ -96,6 +117,7 @@ if [ "${INSTANT:-off}" = on ]; then
   clone "$saved/disk" "$work/disk"
   boot "$work/disk" -incoming "exec:cat '$saved/memory'" &
   qpid=$!
+  spread
   # It answers within a second or so.
   patience=1 guest_wait "$qpid" || { rm -f "$saved/like"; exit 1; }
   echo "$(date +%s.%N) $(head -c 32 /dev/urandom | base64)" | guest "$wake"
@@ -103,6 +125,7 @@ else
   clone "$DISK" "$work/disk"
   boot "$work/disk" &
   qpid=$!
+  spread
   guest_wait "$qpid"
 fi
 

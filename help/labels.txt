@@ -1,7 +1,10 @@
-A job goes to any free runner that has all the labels it asks for.
+Labels decide which jobs a runner gets. A job lists the ones it needs in
+its workflow file, and goes to any free runner that has them all.
 
-Runners have the labels in LABELS, plus self-hosted, the host's name and
-the pool's name.
+    runs-on: [self-hosted, linux, x64]
+
+Runners have the labels in their pool's LABELS, plus self-hosted, the
+host's name and the pool's name.
 
 Give a special pool one label of its own.
 

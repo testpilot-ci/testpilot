@@ -6,11 +6,11 @@ que sirve una vez, salvo en GitLab. Da a cada máquina su propia clave de
 la GitHub App, para poder cortar el acceso a una sin afectar a las
 demás.
 
-Testpilot no abre puertos. En Linux, deploy/testpilot.nft también aísla
-las tareas de tu red local y, en contenedores, unas de otras. En un Mac,
---net-softnet en TART_ARGS hace ambas cosas. En Windows, da a las
-máquinas un conmutador propio y bloquéale la red local en el Firewall de
-Windows.
+Testpilot no abre puertos. En Linux, un cortafuegos que se carga con
+cada grupo también aísla las tareas de tu red local y, en contenedores,
+unas de otras. En un Mac, --net-softnet en TART_ARGS hace ambas cosas.
+En Windows, da a las máquinas un conmutador propio y bloquéale la red
+local en el Firewall de Windows.
 
 Los repositorios privados son lo más seguro. En uno público, cualquiera
 puede abrir una pull request con código que ejecutar. En la

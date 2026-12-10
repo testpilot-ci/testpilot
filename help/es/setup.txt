@@ -1,51 +1,76 @@
-Instala Testpilot, conéctalo a GitHub e inicia un grupo. Para GitLab,
-Forgejo o tu propio servicio git, mira testpilot help services.
+La instalación son cuatro pasos, que están abajo para cada sistema.
+
+    1. Descarga e instala Testpilot.
+    2. Crea una imagen, la plantilla de la que se copia cada máquina.
+    3. Conecta GitHub.
+    4. Inicia un grupo, que es un conjunto de runners iguales.
+
+Para GitLab, Forgejo o tu propio servicio git en lugar de GitHub, mira
+testpilot help services.
 
 Linux
 
-Ejecuta esto en la carpeta que descargaste.
+Descarga Testpilot. Esto es para Ubuntu y Debian.
+
+    sudo apt-get update
+    sudo apt-get install -y docker.io
+    curl -fsSL https://github.com/testpilot-ci/testpilot/releases/latest/download/testpilot-linux-amd64.tar.gz | tar xz
+    cd testpilot-linux-amd64
+
+Instálalo.
 
     sudo useradd --system --create-home --home-dir /var/lib/testpilot testpilot
     sudo usermod -aG docker,kvm testpilot
     sudo install -m 755 testpilot /usr/local/bin/
     sudo mkdir -p /opt/testpilot /etc/testpilot/pools
-    sudo cp -r backends services /opt/testpilot/
+    sudo cp -r backends services deploy/testpilot.nft /opt/testpilot/
     sudo cp deploy/testpilot@.service /etc/systemd/system/
-    sudo nft -f deploy/testpilot.nft
 
-Copia un grupo de deploy/pools a /etc/testpilot/pools. Después, conecta
-GitHub con el nombre de tu organización.
+Crea la imagen de la que parten las tareas, y añade un grupo que la use.
+
+    sudo docker build -t testpilot/runner-linux -f images/linux/Dockerfile images
+    sudo docker network create -o com.docker.network.bridge.name=tp0 testpilot
+    sudo cp deploy/pools/linux.env /etc/testpilot/pools/
+
+Conecta GitHub con el nombre de tu organización, e inicia el grupo.
 
     cd /etc/testpilot
     sudo testpilot setup github my-org
     sudo chown testpilot host.env app.pem
-
-Inicia el grupo.
-
     sudo systemctl enable --now testpilot@linux
-    journalctl -fu testpilot@linux
+
+En una máquina ARM, escribe arm64 en lugar de amd64, y de x64 en el
+grupo.
 
 Mac
 
-Ejecuta esto en la carpeta que descargaste.
+Descarga Testpilot. Necesitas Homebrew y un Mac con Apple silicon.
 
     brew install openai/tools/tart openai/tools/softnet qemu
+    curl -fsSL https://github.com/testpilot-ci/testpilot/releases/latest/download/testpilot-darwin-arm64.tar.gz | tar xz
+    cd testpilot-darwin-arm64
+
+Instálalo.
+
     sudo chown root "$(realpath "$(which softnet)")"
     sudo chmod u+s "$(realpath "$(which softnet)")"
-    sudo install -m 755 testpilot /usr/local/bin/
-    sudo mkdir -p /usr/local/opt/testpilot /usr/local/etc/testpilot/pools /usr/local/var/testpilot
+    sudo mkdir -p /usr/local/bin /usr/local/opt/testpilot /usr/local/etc/testpilot/pools /usr/local/var/testpilot
     sudo chown -R "$USER" /usr/local/opt/testpilot /usr/local/etc/testpilot /usr/local/var/testpilot
+    sudo install -m 755 testpilot /usr/local/bin/
     cp -r backends services /usr/local/opt/testpilot/
     cp deploy/testpilot.plist ~/Library/LaunchAgents/testpilot.macos.plist
 
-Copia un grupo de deploy/pools a /usr/local/etc/testpilot/pools.
-Después, conecta GitHub con el nombre de tu organización.
+Crea la imagen de la que parten las tareas, que es una descarga grande,
+y añade un grupo que la use.
+
+    images/build-tart.sh /usr/local/etc/testpilot/vm_key testpilot-macos
+    cp deploy/pools/macos.env /usr/local/etc/testpilot/pools/
+
+Conecta GitHub con el nombre de tu organización. Después, inicia el
+grupo y mantén el Mac despierto.
 
     cd /usr/local/etc/testpilot
     testpilot setup github my-org
-
-Inicia el grupo y mantén el Mac despierto.
-
     launchctl load -w ~/Library/LaunchAgents/testpilot.macos.plist
     sudo pmset -c sleep 0 disablesleep 1
 
@@ -54,15 +79,20 @@ inicio de sesión automático en Ajustes del Sistema.
 
 Windows
 
-Activa Hyper-V. Pon testpilot.exe, la carpeta backends y una carpeta
-pools en C:\testpilot. Después, conecta GitHub con el nombre de tu
-organización.
+Activa Hyper-V. Descarga Testpilot en PowerShell, como administrador.
 
+    curl.exe -fsSLO https://github.com/testpilot-ci/testpilot/releases/latest/download/testpilot-windows-amd64.zip
+    tar -xf testpilot-windows-amd64.zip
+    Move-Item testpilot-windows-amd64 C:\testpilot
     cd C:\testpilot
+    mkdir pools, images
+    copy deploy\pools\windows-hyperv.env pools
+
+Crea una imagen, como explica testpilot help images, y ponla en DISK en
+el grupo. Después, conecta GitHub con el nombre de tu organización, y
+haz que el grupo se inicie con el PC.
+
     .\testpilot.exe setup github my-org
-
-Haz que el grupo se inicie con el PC.
-
     schtasks /create /tn testpilot-windows-hyperv /sc onstart /ru SYSTEM /tr "C:\testpilot\testpilot.exe run C:\testpilot\host.env C:\testpilot\pools\windows-hyperv.env"
 
 La versión de Linux también funciona en WSL2 con Windows 11.
@@ -70,8 +100,9 @@ La versión de Linux también funciona en WSL2 con Windows 11.
 Conectar GitHub
 
 testpilot setup github abre una página con un botón. Púlsalo y GitHub
-crea una App que es solo tuya. Instálala en la página siguiente, y
-host.env y app.pem aparecen en la carpeta en la que estás.
+crea una App que es solo tuya, con la que Testpilot se conecta.
+Instálala en la página siguiente, y host.env y app.pem aparecen en la
+carpeta en la que estás.
 
 En una cuenta personal, usa owner/repo en lugar de my-org. En una
 máquina sin navegador, conéctate antes con esto desde una que lo tenga.
@@ -92,19 +123,23 @@ lectura en Actions.
 
 Tu primera tarea
 
-Crea una imagen para el grupo, como explica testpilot help images.
-Después, comprueba que una máquina arranca y se conecta.
+Comprueba que una máquina arranca y se conecta.
 
-    testpilot check --boot host.env pools/linux.env
+    sudo -u testpilot testpilot check --boot host.env pools/linux.env
 
-Con el grupo en marcha, envíale una tarea.
+Después, envíale una tarea.
 
     runs-on: [self-hosted, linux, x64]
 
+runs-on va en tu archivo de flujo de trabajo, y nombra las etiquetas que
+debe tener el runner. Un grupo empieza pequeño, así que sube SIZE en su
+archivo para ejecutar más tareas a la vez.
+
 Actualizar
 
-Instala los archivos nuevos y vacía cada grupo. Termina las tareas que
-tiene y arranca de nuevo con la nueva versión.
+Descarga la nueva versión como arriba e instala sus archivos. Después,
+vacía cada grupo. Termina las tareas que tiene y arranca de nuevo con la
+nueva versión.
 
     sudo install -m 755 testpilot /usr/local/bin/
     sudo install -m 755 backends/* /opt/testpilot/backends/

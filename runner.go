@@ -22,12 +22,13 @@ var (
 	errExpired = errors.New("expired")
 	errDrained = errors.New("drained")
 	errNoJob   = errors.New("the runner stopped without taking a job")
+	errTimeout = errors.New("the job ran longer than JOB_TIMEOUT")
 	errBoot    = errors.New("no runner connected within BOOT_TIMEOUT. The image may be broken, or older than Testpilot and in need of a rebuild")
 )
 
-// maxOutput is how much of a runner's output is kept, so that a job cannot
+// maxPrinted is how much of a runner's output is printed, so that a job cannot
 // fill the disk with it.
-const maxOutput = 10 << 20
+const maxPrinted = 10 << 20
 
 // keepAlive keeps one slot filled with a runner until ctx is cancelled or the
 // pool drains. The pause after a failure doubles each time, up to ten
@@ -57,7 +58,7 @@ func (p *pool) keepAlive(ctx context.Context, n int) {
 	p.set(n, slot{State: "stopped", Since: time.Now()})
 }
 
-// once registers a runner, runs the backend for it, and cleans up after it.
+// once registers a runner, runs the backend for it, and tidies up after it.
 func (p *pool) once(ctx context.Context, name string, n int) error {
 	cfg, svc := p.cfg, p.svc
 	p.set(n, slot{State: "starting", Since: time.Now(), Runner: name})
@@ -65,17 +66,6 @@ func (p *pool) once(ctx context.Context, name string, n int) error {
 	if err != nil {
 		return err
 	}
-	defer func() {
-		// The service removes a runner once its job is done. This catches
-		// the ones that never got that far.
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
-		defer cancel()
-		reg.gone = true
-		if err := svc.Stop(ctx, reg); err != nil {
-			slog.Warn("could not delete runner", "runner", name, "err", err)
-		}
-	}()
-
 	ctx, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
 	go p.retire(ctx, stop, reg, n)
@@ -83,15 +73,25 @@ func (p *pool) once(ctx context.Context, name string, n int) error {
 	r := newRun(cfg, name, n)
 	log := openRunLog(cfg.LogDir, r)
 	slog.Info("runner started", "runner", name)
-	size := 0
+	var limit *time.Timer
+	size := int64(0)
 	err = backend(ctx, cfg, name, reg.key, n, func(s string) {
 		r.line(s)
+		if limit == nil && !r.job.IsZero() {
+			limit = time.AfterFunc(cfg.Timeout, func() { stop(errTimeout) })
+		}
 		p.set(n, r.slot())
-		if size += len(s); size < maxOutput {
+		size += int64(len(s))
+		if cfg.LogSize == 0 || size < cfg.LogSize {
 			log.line(s)
+		}
+		if size < maxPrinted {
 			fmt.Printf("[%s] %s\n", name, s)
 		}
 	})
+	if limit != nil {
+		limit.Stop()
+	}
 	cause := context.Cause(ctx)
 	switch cause {
 	case nil:
@@ -100,8 +100,8 @@ func (p *pool) once(ctx context.Context, name string, n int) error {
 		if err == nil && r.job.IsZero() {
 			err = errNoJob
 		}
-	case errBoot:
-		err = errBoot
+	case errBoot, errTimeout:
+		err = cause
 	default:
 		err = nil
 	}
@@ -110,18 +110,28 @@ func (p *pool) once(ctx context.Context, name string, n int) error {
 	if stopped && rec.Result == "" {
 		rec.Result = "stopped"
 	}
-	if gh, ok := svc.(*GitHub); ok && rec.RunID != "" && !stopped {
-		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-		if d, err := gh.QueueTime(ctx, rec); err == nil {
-			ms := d.Milliseconds()
-			rec.QueueMS = &ms
+	// The slot need not wait for this before it starts its next runner.
+	ctx = context.WithoutCancel(ctx)
+	p.tidying.Go(func() {
+		// The service removes a runner once its job is done. This catches
+		// the ones that never got that far.
+		ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+		reg.gone = true
+		if err := svc.Stop(ctx, reg); err != nil {
+			slog.Warn("could not delete runner", "runner", name, "err", err)
 		}
-		gh.warnOld(ctx, rec.Version)
-		cancel()
-	}
-	log.close(&rec)
-	slog.Info("runner finished", "runner", name, "result", rec.Result, "repository", rec.Repository,
-		"job_ms", rec.JobMS, "total_ms", rec.TotalMS, "expired", rec.Expired, "err", rec.Error)
+		if gh, ok := svc.(*GitHub); ok && rec.RunID != "" && !stopped {
+			if d, err := gh.QueueTime(ctx, rec); err == nil {
+				ms := d.Milliseconds()
+				rec.QueueMS = &ms
+			}
+			gh.warnOld(ctx, rec.Version)
+		}
+		log.close(&rec)
+		slog.Info("runner finished", "runner", name, "result", rec.Result, "repository", rec.Repository,
+			"job_ms", rec.JobMS, "total_ms", rec.TotalMS, "expired", rec.Expired, "err", rec.Error)
+	})
 	return err
 }
 
@@ -167,13 +177,9 @@ func after(d time.Duration) <-chan time.Time {
 	return time.After(d)
 }
 
-// backend runs the backend script, passing each line it prints to onLine. A
-// timeout or shutdown stops everything the
-// script started, not just the script.
+// backend runs the backend script, passing each line it prints to onLine. Once
+// ctx is cancelled it stops everything the script started, not just the script.
 func backend(ctx context.Context, cfg config, name, key string, slot int, onLine func(string)) error {
-	ctx, cancel := context.WithTimeout(ctx, cfg.Timeout)
-	defer cancel()
-
 	pr, pw, err := os.Pipe()
 	if err != nil {
 		return err
@@ -192,8 +198,7 @@ func backend(ctx context.Context, cfg config, name, key string, slot int, onLine
 		sc := bufio.NewScanner(pr)
 		sc.Buffer(nil, 1<<20)
 		for sc.Scan() {
-			line := printable(sc.Text())
-			onLine(line)
+			onLine(printable(sc.Text()))
 		}
 		io.Copy(io.Discard, pr)
 	}()

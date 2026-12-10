@@ -23,6 +23,9 @@ chmod 600 ~/.ssh/authorized_keys
 # A job that reaches another machine must not be able to guess its way in.
 printf '%s no\n' PasswordAuthentication KbdInteractiveAuthentication | sudo tee /etc/ssh/sshd_config.d/00-testpilot.conf >/dev/null
 
+# Git writes files much faster with a worker for each core.
+if command -v git >/dev/null; then sudo git config --system checkout.workers 0; fi
+
 sudo mkdir -p /usr/local/bin
 sudo install -m 755 "$here/start-runner" "$here/start-forgejo" "$here/start-gitlab" "$here/testpilot-job-hook.sh" /usr/local/bin/
 echo "Done. Shut the guest down and use its disk as the image."

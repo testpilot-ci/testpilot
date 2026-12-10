@@ -8,10 +8,12 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
+	"fmt"
 	"io"
 	"io/fs"
 	"log/slog"
 	"maps"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -102,6 +104,12 @@ func testConfig(run string) config {
 	return config{Pool: "linux", Host: "srv-a", Labels: []string{"linux"}, Run: run, Backend: "backend.sh", Size: 4, Timeout: time.Minute}
 }
 
+// once runs one runner, and waits until all trace of it is gone.
+func once(t *testing.T, p *pool, name string, n int) error {
+	defer p.tidying.Wait()
+	return p.once(t.Context(), name, n)
+}
+
 func TestOnce(t *testing.T) {
 	fake := &fakeGitHub{}
 	gh := newGitHub(t, fake)
@@ -113,7 +121,7 @@ func TestOnce(t *testing.T) {
 		`"Running job: test"; $k = if ($env:GITHUB_APP_KEY) { $env:GITHUB_APP_KEY } else { 'hidden' }; "$env:TESTPILOT_NAME $env:TESTPILOT_SLOT $env:TESTPILOT_KEY $k $env:GITHUB_TOKEN $env:IMAGE" | Set-Content -Encoding ascii '`+out+`'`))
 	cfg.Env = []string{"IMAGE=runner-linux"}
 
-	if err := newPool(cfg, gh).once(t.Context(), "srv-a-linux-3-abc", 3); err != nil {
+	if err := once(t, newPool(cfg, gh), "srv-a-linux-3-abc", 3); err != nil {
 		t.Fatal(err)
 	}
 	got, _ := os.ReadFile(out)
@@ -124,7 +132,7 @@ func TestOnce(t *testing.T) {
 		t.Errorf("deleted %v, want the one runner", fake.deleted)
 	}
 
-	newPool(cfg, gh).once(t.Context(), "srv-a-linux-3-def", 3)
+	once(t, newPool(cfg, gh), "srv-a-linux-3-def", 3)
 	if fake.tokens != 1 {
 		t.Errorf("fetched %d installation tokens, want 1", fake.tokens)
 	}
@@ -136,22 +144,22 @@ func TestOutputLimit(t *testing.T) {
 	}
 	gh := newGitHub(t, &fakeGitHub{})
 	cfg := testConfig(writeScript(t, `echo "Running job: test"; yes "$(printf %01000d 0)" | head -n 12000; echo "Job test completed with result: Failed"`, ""))
-	cfg.LogDir = t.TempDir()
-	if err := newPool(cfg, gh).once(t.Context(), "loud", 0); err != nil {
+	cfg.LogDir, cfg.LogSize = t.TempDir(), 10<<20
+	if err := once(t, newPool(cfg, gh), "loud", 0); err != nil {
 		t.Fatal(err)
 	}
 	runs, _ := recentRuns(cfg.LogDir, 1)
 	if len(runs) != 1 || runs[0].Result != "Failed" {
 		t.Fatalf("the runs are %+v", runs)
 	}
-	if fi, err := os.Stat(filepath.Join(cfg.LogDir, runs[0].Log)); err != nil || fi.Size() < maxOutput || fi.Size() > maxOutput*11/10 {
+	if fi, err := os.Stat(filepath.Join(cfg.LogDir, runs[0].Log)); err != nil || fi.Size() < cfg.LogSize || fi.Size() > cfg.LogSize*11/10 {
 		t.Errorf("the log has %d bytes, %v", fi.Size(), err)
 	}
 }
 
 func TestNoJobIsAFailure(t *testing.T) {
 	gh := newGitHub(t, &fakeGitHub{})
-	if err := newPool(testConfig(writeScript(t, "exit 0", "exit 0")), gh).once(t.Context(), "idle", 0); err != errNoJob {
+	if err := once(t, newPool(testConfig(writeScript(t, "exit 0", "exit 0")), gh), "idle", 0); err != errNoJob {
 		t.Errorf("a runner that took no job gave %v, want %v", err, errNoJob)
 	}
 }
@@ -162,12 +170,13 @@ func TestPrintable(t *testing.T) {
 	}
 }
 
-func TestTimeoutStopsBackend(t *testing.T) {
-	cfg := testConfig(writeScript(t, "sleep 60", "Start-Sleep 60"))
+func TestJobTimeout(t *testing.T) {
+	gh := newGitHub(t, &fakeGitHub{busy: true})
+	cfg := testConfig(writeScript(t, `sleep 1; echo "Running job: test"; sleep 60`, `Start-Sleep 1; "Running job: test"; Start-Sleep 60`))
 	cfg.Timeout = 200 * time.Millisecond
 	start := time.Now()
-	if err := backend(t.Context(), cfg, "x", "jit", 0, func(string) {}); err == nil {
-		t.Error("a killed backend should report an error")
+	if err := once(t, newPool(cfg, gh), "slow", 0); err != errTimeout {
+		t.Errorf("got %v", err)
 	}
 	if d := time.Since(start); d > 10*time.Second {
 		t.Errorf("backend took %v to stop", d)
@@ -179,7 +188,7 @@ func TestIdleRunnerExpires(t *testing.T) {
 	cfg := testConfig(writeScript(t, "sleep 60", "Start-Sleep 60"))
 	cfg.TTL = 300 * time.Millisecond
 	start := time.Now()
-	if err := newPool(cfg, gh).once(t.Context(), "idle", 0); err != nil {
+	if err := once(t, newPool(cfg, gh), "idle", 0); err != nil {
 		t.Errorf("an expired runner is not a failure, got %v", err)
 	}
 	if d := time.Since(start); d < cfg.TTL || d > 10*time.Second {
@@ -192,7 +201,7 @@ func TestBusyRunnerIsNotExpired(t *testing.T) {
 	cfg := testConfig(writeScript(t, "sleep 1", "Start-Sleep 1"))
 	cfg.TTL = 100 * time.Millisecond
 	start := time.Now()
-	newPool(cfg, gh).once(t.Context(), "busy", 0)
+	once(t, newPool(cfg, gh), "busy", 0)
 	if d := time.Since(start); d < time.Second {
 		t.Errorf("busy runner was cut short after %v", d)
 	}
@@ -202,13 +211,13 @@ func TestBootTimeout(t *testing.T) {
 	gh := newGitHub(t, &fakeGitHub{})
 	cfg := testConfig(writeScript(t, "sleep 60", "Start-Sleep 60"))
 	cfg.Boot = 300 * time.Millisecond
-	if err := newPool(cfg, gh).once(t.Context(), "stuck", 0); err != errBoot {
+	if err := once(t, newPool(cfg, gh), "stuck", 0); err != errBoot {
 		t.Errorf("a machine that never started gave %v, want %v", err, errBoot)
 	}
 
 	cfg.Run = writeScript(t, "echo Listening for Jobs; echo Running job: test; sleep 1", `"Listening for Jobs"; "Running job: test"; Start-Sleep 1`)
 	cfg.Boot = 20 * time.Second
-	if err := newPool(cfg, gh).once(t.Context(), "fine", 0); err != nil {
+	if err := once(t, newPool(cfg, gh), "fine", 0); err != nil {
 		t.Errorf("a machine that started gave %v", err)
 	}
 }
@@ -299,7 +308,7 @@ func TestRunLog(t *testing.T) {
 		`"Listening for Jobs"; "Running job: test"; "::testpilot:: REPOSITORY=acme/api"; "::testpilot:: RUN_ID=42"; "::testpilot:: RUN_ATTEMPT=1"; [Console]::Error.WriteLine("boot noise"); "Job test completed with result: Succeeded"`))
 	cfg.LogDir = t.TempDir()
 
-	if err := newPool(cfg, gh).once(t.Context(), "srv-a-linux-0-abc", 0); err != nil {
+	if err := once(t, newPool(cfg, gh), "srv-a-linux-0-abc", 0); err != nil {
 		t.Fatal(err)
 	}
 	runs, err := recentRuns(cfg.LogDir, 10)
@@ -342,6 +351,68 @@ func TestPrune(t *testing.T) {
 	}
 	if got := strings.Join(left, " "); got != "2026-11-09 2026-12-09 notes" {
 		t.Errorf("left %q", got)
+	}
+}
+
+func TestTrim(t *testing.T) {
+	dir := t.TempDir()
+	for i, name := range []string{"2026-12-08/a.log", "2026-12-09/b.log", "2026-12-09/c.log", "2026-12-09/runs.jsonl", "mine/d.log"} {
+		p := filepath.Join(dir, name)
+		os.MkdirAll(filepath.Dir(p), 0o700)
+		os.WriteFile(p, make([]byte, 100), 0o600)
+		when := time.Now().Add(time.Duration(i) * time.Second)
+		os.Chtimes(p, when, when)
+	}
+	trim(dir, 150)
+	left, _ := filepath.Glob(filepath.Join(dir, "*", "*"))
+	for i, p := range left {
+		left[i] = filepath.Base(p)
+	}
+	if got := strings.Join(left, " "); got != "c.log runs.jsonl d.log" {
+		t.Errorf("left %q", got)
+	}
+}
+
+func TestParseSize(t *testing.T) {
+	for in, want := range map[string]int64{"0": 0, "100": 100, "512MB": 512 << 20, "10gb": 10 << 30, "8G": 8 << 30} {
+		if got, err := parseSize(in); err != nil || got != want {
+			t.Errorf("parseSize(%q) = %v, %v, want %v", in, got, err, want)
+		}
+	}
+	for _, in := range []string{"-1", "lots", "MB", "B", "G", ""} {
+		if _, err := parseSize(in); err == nil {
+			t.Errorf("parseSize(%q) was accepted", in)
+		}
+	}
+}
+
+func TestCheckRoom(t *testing.T) {
+	total, _ := hostMemory()
+	if total < 1<<30 {
+		t.Fatalf("the host has %d bytes of memory", total)
+	}
+	t.Chdir(t.TempDir())
+	cfg := testConfig("")
+	cfg.LogDir, cfg.Size, cfg.Memory = ".", 2, total/4
+	if err := checkRoom(cfg); err != nil {
+		t.Errorf("a pool with half the memory got %v", err)
+	}
+
+	// Another pool has the other half.
+	l, err := net.Listen("unix", "other.sock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	go func() {
+		for c, err := l.Accept(); err == nil; c, err = l.Accept() {
+			fmt.Fscanln(c, new(string))
+			json.NewEncoder(c).Encode([]slot{{Pool: "other", Memory: total / 2}})
+			c.Close()
+		}
+	}()
+	if err := checkRoom(cfg); err == nil {
+		t.Error("the pools may use all the memory")
 	}
 }
 
@@ -468,7 +539,7 @@ func TestOpen(t *testing.T) {
 func TestTry(t *testing.T) {
 	t.Chdir(t.TempDir())
 	run := writeScript(t, `cat > "$SENT"; echo "$1 $2 $GITHUB_APP_KEY$SERVICE_TOKEN" > tried; exit 7`, "")
-	os.WriteFile("p.env", []byte("POOL=linux\nLABELS=x\nRUN="+run+"\nSENT=sent.tar\nSERVICE_TOKEN=s3cret\n"), 0o600)
+	os.WriteFile("p.env", []byte("POOL=linux\nLABELS=x\nMEMORY=64MB\nRUN="+run+"\nSENT=sent.tar\nSERVICE_TOKEN=s3cret\n"), 0o600)
 	if err := tryCommand([]string{"p.env", "true"}); err == nil {
 		t.Error("tried a folder that is not in git")
 	}
@@ -646,7 +717,7 @@ func TestServiceScript(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg.Labels = []string{"self-hosted", "linux"}
-	if err := newPool(cfg, svc).once(t.Context(), "srv-a-linux-0-abc", 0); err != nil {
+	if err := once(t, newPool(cfg, svc), "srv-a-linux-0-abc", 0); err != nil {
 		t.Fatal(err)
 	}
 	got, _ := os.ReadFile(calls)

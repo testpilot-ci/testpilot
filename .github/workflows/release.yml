@@ -12,6 +12,7 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
+          check-latest: true
       - run: go test ./...
       - name: Build for Linux, macOS and Windows
         env:
@@ -19,7 +20,7 @@ jobs:
         run: |
           mkdir dist
           for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do
-            os=${target%/*} arch=${target#*/} dir=testpilot-$TAG-$os-$arch exe=testpilot
+            os=${target%/*} arch=${target#*/} dir=testpilot-$os-$arch exe=testpilot
             [ "$os" = windows ] && exe=testpilot.exe
             mkdir "$dir"
             CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath \

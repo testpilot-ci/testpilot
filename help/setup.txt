@@ -1,51 +1,76 @@
-Install Testpilot, connect it to GitHub, and start a pool. For GitLab,
-Forgejo or your own git service, see testpilot help services.
+Setting up takes four steps, which are below for each system.
+
+    1. Download and install Testpilot.
+    2. Build an image, the template that every machine is copied from.
+    3. Connect GitHub.
+    4. Start a pool, which is a set of runners that are all alike.
+
+For GitLab, Forgejo or your own git service in place of GitHub, see
+testpilot help services.
 
 Linux
 
-Run these in the folder you downloaded.
+Download Testpilot. This is for Ubuntu and Debian.
+
+    sudo apt-get update
+    sudo apt-get install -y docker.io
+    curl -fsSL https://github.com/testpilot-ci/testpilot/releases/latest/download/testpilot-linux-amd64.tar.gz | tar xz
+    cd testpilot-linux-amd64
+
+Install it.
 
     sudo useradd --system --create-home --home-dir /var/lib/testpilot testpilot
     sudo usermod -aG docker,kvm testpilot
     sudo install -m 755 testpilot /usr/local/bin/
     sudo mkdir -p /opt/testpilot /etc/testpilot/pools
-    sudo cp -r backends services /opt/testpilot/
+    sudo cp -r backends services deploy/testpilot.nft /opt/testpilot/
     sudo cp deploy/testpilot@.service /etc/systemd/system/
-    sudo nft -f deploy/testpilot.nft
 
-Copy a pool from deploy/pools into /etc/testpilot/pools. Then connect
-GitHub, with the name of your organization.
+Build the image that jobs start from, and add a pool that uses it.
+
+    sudo docker build -t testpilot/runner-linux -f images/linux/Dockerfile images
+    sudo docker network create -o com.docker.network.bridge.name=tp0 testpilot
+    sudo cp deploy/pools/linux.env /etc/testpilot/pools/
+
+Connect GitHub, with the name of your organization, and start the pool.
 
     cd /etc/testpilot
     sudo testpilot setup github my-org
     sudo chown testpilot host.env app.pem
-
-Start the pool.
-
     sudo systemctl enable --now testpilot@linux
-    journalctl -fu testpilot@linux
+
+On an ARM machine, write arm64 in place of amd64, and of x64 in the
+pool.
 
 Mac
 
-Run these in the folder you downloaded.
+Download Testpilot. You need Homebrew, and a Mac with Apple silicon.
 
     brew install openai/tools/tart openai/tools/softnet qemu
+    curl -fsSL https://github.com/testpilot-ci/testpilot/releases/latest/download/testpilot-darwin-arm64.tar.gz | tar xz
+    cd testpilot-darwin-arm64
+
+Install it.
+
     sudo chown root "$(realpath "$(which softnet)")"
     sudo chmod u+s "$(realpath "$(which softnet)")"
-    sudo install -m 755 testpilot /usr/local/bin/
-    sudo mkdir -p /usr/local/opt/testpilot /usr/local/etc/testpilot/pools /usr/local/var/testpilot
+    sudo mkdir -p /usr/local/bin /usr/local/opt/testpilot /usr/local/etc/testpilot/pools /usr/local/var/testpilot
     sudo chown -R "$USER" /usr/local/opt/testpilot /usr/local/etc/testpilot /usr/local/var/testpilot
+    sudo install -m 755 testpilot /usr/local/bin/
     cp -r backends services /usr/local/opt/testpilot/
     cp deploy/testpilot.plist ~/Library/LaunchAgents/testpilot.macos.plist
 
-Copy a pool from deploy/pools into /usr/local/etc/testpilot/pools. Then
-connect GitHub, with the name of your organization.
+Build the image that jobs start from, which is a large download, and add
+a pool that uses it.
+
+    images/build-tart.sh /usr/local/etc/testpilot/vm_key testpilot-macos
+    cp deploy/pools/macos.env /usr/local/etc/testpilot/pools/
+
+Connect GitHub, with the name of your organization. Then start the pool,
+and keep the Mac awake.
 
     cd /usr/local/etc/testpilot
     testpilot setup github my-org
-
-Start the pool, and keep the Mac awake.
-
     launchctl load -w ~/Library/LaunchAgents/testpilot.macos.plist
     sudo pmset -c sleep 0 disablesleep 1
 
@@ -54,15 +79,20 @@ Settings.
 
 Windows
 
-Turn on Hyper-V. Put testpilot.exe, the backends folder and a pools
-folder in C:\testpilot. Then connect GitHub, with the name of your
-organization.
+Turn on Hyper-V. Download Testpilot, in PowerShell as administrator.
 
+    curl.exe -fsSLO https://github.com/testpilot-ci/testpilot/releases/latest/download/testpilot-windows-amd64.zip
+    tar -xf testpilot-windows-amd64.zip
+    Move-Item testpilot-windows-amd64 C:\testpilot
     cd C:\testpilot
+    mkdir pools, images
+    copy deploy\pools\windows-hyperv.env pools
+
+Make an image, as testpilot help images explains, and set DISK in the
+pool to it. Then connect GitHub, with the name of your organization, and
+start the pool whenever the PC does.
+
     .\testpilot.exe setup github my-org
-
-Start the pool whenever the PC does.
-
     schtasks /create /tn testpilot-windows-hyperv /sc onstart /ru SYSTEM /tr "C:\testpilot\testpilot.exe run C:\testpilot\host.env C:\testpilot\pools\windows-hyperv.env"
 
 The Linux version also runs in WSL2 on Windows 11.
@@ -70,8 +100,9 @@ The Linux version also runs in WSL2 on Windows 11.
 Connecting GitHub
 
 testpilot setup github opens a page with one button. Press it, and
-GitHub makes an App that only you own. Install it on the page that
-follows, and host.env and app.pem appear in the folder you are in.
+GitHub makes an App that only you own, which is how Testpilot connects.
+Install it on the page that follows, and host.env and app.pem appear in
+the folder you are in.
 
 On a personal account, use owner/repo in place of my-org. On a machine
 without a browser, connect from one that has it with this first.
@@ -92,19 +123,23 @@ read for Actions.
 
 Your first job
 
-Make an image for the pool, as testpilot help images explains. Then
-check that a machine boots and connects.
+Check that a machine boots and connects.
 
-    testpilot check --boot host.env pools/linux.env
+    sudo -u testpilot testpilot check --boot host.env pools/linux.env
 
-Once the pool is running, send it a job.
+Then send it a job.
 
     runs-on: [self-hosted, linux, x64]
 
+runs-on goes in your workflow file, and names the labels that a runner
+must have. A pool starts small, so raise SIZE in its file to run more
+jobs at once.
+
 Upgrading
 
-Install the new files, then drain each pool. It finishes the jobs it
-has, and starts again on the new version.
+Download the new version as above, and install its files. Then drain
+each pool. It finishes the jobs it has, and starts again on the new
+version.
 
     sudo install -m 755 testpilot /usr/local/bin/
     sudo install -m 755 backends/* /opt/testpilot/backends/

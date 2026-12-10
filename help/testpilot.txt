@@ -1,5 +1,39 @@
-Testpilot turns your own machines into CI runners. Every job gets a
-fresh container or virtual machine, which is deleted when the job ends.
+CI tests your code whenever you push it. Testpilot runs that work on your
+own computers, for the CI you already use, such as GitHub Actions.
+
+Why use it
+
+GitHub's own machines are rented by the minute. Yours have no such bill,
+can be faster, and can run systems that nobody rents out.
+
+But jobs that share a machine get in each other's way. One leaves files
+behind, and the next one breaks. So Testpilot gives every job a fresh
+machine, and deletes it afterwards.
+
+How it works
+
+    1. Testpilot starts a fresh machine on your computer.
+    2. A runner inside it waits for a job from GitHub.
+    3. The job runs, and you see the result on GitHub as usual.
+    4. Testpilot deletes the machine, and starts another.
+
+Words to know
+
+    job        work that your CI does, such as running your tests
+    runner     the program that does one job
+    machine    the container or virtual machine that a job runs in
+    image      the template that every machine is copied from
+    host       your computer, which the machines run on
+    pool       runners that are all alike, such as four for Linux
+    backend    the script that makes the machines
+    service    where jobs come from, such as GitHub
+
+Get started
+
+testpilot help setup shows how to download it, install it and run your
+first job.
+
+Commands
 
     testpilot setup github my-org    connect GitHub
     testpilot run file...            start a pool
@@ -14,15 +48,17 @@ fresh container or virtual machine, which is deleted when the job ends.
     testpilot open [runner] file...    look around in a machine it kept
     testpilot help topic             read about a topic
 
-A pool is a set of runners that are all alike. Its settings come from
-two files, host.env for the whole machine and one for the pool.
+Settings
+
+A pool's settings come from two files. host.env is for the whole host,
+and the other is for that pool.
 
     cd /etc/testpilot
     testpilot check host.env pools/linux.env
     testpilot run host.env pools/linux.env
 
-Each line is NAME=value, and the later file wins. Variables in your
-shell are not read.
+Each line is NAME=value. If both files set something, the later one
+wins. Variables in your shell are not read.
 
 The topics are
 

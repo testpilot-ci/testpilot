@@ -2,6 +2,9 @@ Los agentes y las personas pueden probar su trabajo antes de subirlo.
 Testpilot copia la carpeta en la que están a una máquina nueva, ejecuta
 allí un comando y elimina la máquina.
 
+Antes, instala Testpilot y crea una imagen, como muestra testpilot help
+setup. No hace falta conectar GitHub.
+
     testpilot try pools/linux.env make test
 
 Termina igual que el comando. Los archivos que git ignora no se envían,

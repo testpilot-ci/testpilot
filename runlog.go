@@ -7,9 +7,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -270,21 +272,51 @@ func recentRuns(dir string, n int) ([]record, error) {
 	return recs[max(0, len(recs)-n):], nil
 }
 
-// pruneLoop deletes day folders older than keep, now and once an hour.
-func pruneLoop(ctx context.Context, dir string, keep time.Duration) {
-	if dir == "" || keep == 0 {
+// pruneLoop deletes old run logs, now and every ten minutes.
+func pruneLoop(ctx context.Context, cfg config) {
+	if cfg.LogDir == "" {
 		return
 	}
 	for {
-		prune(dir, time.Now().Add(-keep))
+		if cfg.Retention > 0 {
+			prune(cfg.LogDir, time.Now().Add(-cfg.Retention))
+		}
+		if cfg.LogTotal > 0 {
+			trim(cfg.LogDir, cfg.LogTotal)
+		}
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(time.Hour):
+		case <-time.After(10 * time.Minute):
 		}
 	}
 }
 
+// trim deletes the oldest runner logs until the rest fit in total bytes. The
+// records in runs.jsonl stay, as they are small.
+func trim(dir string, total int64) {
+	paths, _ := filepath.Glob(filepath.Join(dir, "????-??-??", "*.log"))
+	var logs []fs.FileInfo
+	path := map[fs.FileInfo]string{}
+	for _, p := range paths {
+		if fi, err := os.Stat(p); err == nil {
+			logs, path[fi] = append(logs, fi), p
+			total -= fi.Size()
+		}
+	}
+	slices.SortFunc(logs, func(a, b fs.FileInfo) int { return a.ModTime().Compare(b.ModTime()) })
+	for _, fi := range logs {
+		if total >= 0 {
+			return
+		}
+		if os.Remove(path[fi]) == nil {
+			slog.Info("deleted an old run log to save space", "log", path[fi])
+			total += fi.Size()
+		}
+	}
+}
+
+// prune deletes the folders of days before a time.
 func prune(dir string, before time.Time) {
 	cutoff := before.Format(time.DateOnly)
 	days, _ := os.ReadDir(dir)

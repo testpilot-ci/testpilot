@@ -1,5 +1,6 @@
-Un servicio es de donde vienen las tareas. Con GitHub no hace falta nada
-de esto. Para cualquier otro, pon en SERVICE uno de estos scripts.
+Un servicio es de donde vienen las tareas. Para cualquiera que no sea
+GitHub, instala Testpilot como muestra testpilot help setup, y pon en
+SERVICE uno de estos scripts en vez de conectar GitHub.
 
     forgejo.sh   Forgejo 15 o posterior, como Codeberg
     gitlab.sh    GitLab, en gitlab.com o en tu propio servidor
@@ -73,8 +74,9 @@ runner de Forgejo no dice si una tarea terminó bien, así que los
 registros lo dejan en blanco y KEEP no hace nada.
 
 Si tu servicio git está en tu red local, las reglas del cortafuegos lo
-bloquean. Permítelo en deploy/testpilot.nft, con esta línea encima de
-las reglas que descartan private4 en las cadenas forward y output.
+bloquean. Permítelo en /opt/testpilot/testpilot.nft, con esta línea
+encima de las reglas que descartan private4 en las cadenas forward y
+output.
 
     ip daddr 192.168.1.5 tcp dport 443 accept
 

@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
 # Runs one job in a throwaway Linux container.
-# Settings are IMAGE, CPUS (2), MEMORY (4g), FIRST_CPU (0), NETWORK (testpilot),
-# DOCKER_ARGS, SHARE, a folder that jobs find at /share, and KEEP, how many
-# containers with failed jobs to keep.
+# Settings are IMAGE, CPUS (4), MEMORY in MB (8192), FIRST_CPU (0), NETWORK
+# (testpilot), DOCKER_ARGS, SHARE, a folder that jobs find at /share, and
+# KEEP, how many containers with failed jobs to keep.
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"
 : "${IMAGE:?set IMAGE to a runner image, such as testpilot/runner-linux}"
 kept=testpilot/kept:$TESTPILOT_NAME
 
-# Each slot has cores of its own, or shares them all if there are too few.
-cpus=${CPUS:-2}
-args=(--network "${NETWORK:-testpilot}" --init --cpus "$cpus" --memory "${MEMORY:-4g}" --pids-limit 8192 --log-driver none)
-mine=$(cores "$cpus") && args+=(--cpuset-cpus "$mine")
+# Each slot has cores of its own, if there are enough.
+cpus=${CPUS:-4}
+args=(--network "${NETWORK:-testpilot}" --init --memory "${MEMORY:-8192}m" --pids-limit 8192 --log-driver none)
+if mine=$(cores "$cpus"); then args+=(--cpuset-cpus "$mine"); else args+=(--cpus "$cpus"); fi
 [ -z "${SHARE:-}" ] || args+=(-v "$SHARE:/share")
 
 # testpilot open wants a shell in a container that was kept.

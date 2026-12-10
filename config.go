@@ -18,11 +18,15 @@ type config struct {
 	Size      int
 	Labels    []string
 	Run       string
+	CPUs      int
+	Memory    int64
 	Boot      time.Duration
 	Timeout   time.Duration
 	TTL       time.Duration
 	Retry     time.Duration
 	LogDir    string
+	LogSize   int64
+	LogTotal  int64
 	Retention time.Duration
 
 	Host    string
@@ -47,11 +51,15 @@ var settings = []setting{
 	{"SIZE", "1", "number of runners to keep alive"},
 	{"LABELS", "", "runner labels, separated by commas, with self-hosted, the host and the pool added"},
 	{"RUN", "", "backend that boots one machine"},
+	{"CPUS", "4", "cores each machine gets"},
+	{"MEMORY", "8GB", "memory each machine gets"},
 	{"BOOT_TIMEOUT", "10m", "longest a machine may take to start, 0 for no limit"},
-	{"JOB_TIMEOUT", "6h", "longest a runner may live, busy or not"},
+	{"JOB_TIMEOUT", "6h", "longest a job may run"},
 	{"RUNNER_TTL", "0", "replace runners idle this long, 0 for never"},
 	{"RETRY_DELAY", "30s", "pause after a runner fails, doubling up to ten minutes"},
 	{"LOG_DIR", "logs", "folder for run logs, or off"},
+	{"LOG_SIZE", "512MB", "longest one runner's log may get, 0 for no limit"},
+	{"LOG_TOTAL", "10GB", "space for all run logs, where the oldest go first, 0 for no limit"},
 	{"LOG_RETENTION", "30d", "delete run logs older than this, 0 to keep them"},
 }
 
@@ -75,11 +83,15 @@ func (e *env) config() config {
 		Size:      e.num("SIZE"),
 		Labels:    strings.FieldsFunc(e.str("LABELS"), func(r rune) bool { return r == ',' || r == ' ' }),
 		Run:       e.str("RUN"),
+		CPUs:      e.num("CPUS"),
+		Memory:    e.size("MEMORY"),
 		Boot:      e.dur("BOOT_TIMEOUT"),
 		Timeout:   e.dur("JOB_TIMEOUT"),
 		TTL:       e.dur("RUNNER_TTL"),
 		Retry:     e.dur("RETRY_DELAY"),
 		LogDir:    e.str("LOG_DIR"),
+		LogSize:   e.size("LOG_SIZE"),
+		LogTotal:  e.size("LOG_TOTAL"),
 		Retention: e.dur("LOG_RETENTION"),
 		Host:      host,
 		Image:     cmp.Or(vars["IMAGE"], vars["DISK"]),
@@ -89,9 +101,11 @@ func (e *env) config() config {
 			cfg.Env = append(cfg.Env, k+"="+v)
 		}
 	}
-	// A runner carries only the labels it is given.
-	// Workflows ask for self-hosted, and the host and pool names let a job
-	// pick one machine or pool.
+	// Backends get the memory in MB, whatever the settings say.
+	cfg.Env = append(cfg.Env, fmt.Sprint("CPUS=", cfg.CPUs), fmt.Sprint("MEMORY=", cfg.Memory>>20))
+	// A runner carries only the labels it is given. Workflows ask for
+	// self-hosted, and the host and pool names let a job pick one machine or
+	// pool.
 	has := func(l string) bool {
 		return slices.ContainsFunc(cfg.Labels, func(x string) bool { return strings.EqualFold(x, l) })
 	}
@@ -107,6 +121,12 @@ func (e *env) config() config {
 
 	if cfg.Size < 1 {
 		e.fail("SIZE must be at least 1")
+	}
+	if cfg.CPUs < 1 {
+		e.fail("CPUS must be at least 1")
+	}
+	if cfg.Memory < 64<<20 {
+		e.fail("MEMORY must be at least 64MB")
 	}
 	if cfg.Timeout <= 0 {
 		e.fail("JOB_TIMEOUT must be longer than zero")
@@ -242,6 +262,25 @@ func (e *env) dur(key string) time.Duration {
 		e.fail("%s %v", key, err)
 	}
 	return d
+}
+
+func (e *env) size(key string) int64 {
+	n, err := parseSize(e.str(key))
+	if err != nil {
+		e.fail("%s must be a size such as 512MB", key)
+	}
+	return n
+}
+
+// parseSize accepts a number of bytes, or of KB, MB, GB or TB. The B can be
+// left out.
+func parseSize(s string) (int64, error) {
+	s, unit := strings.TrimSuffix(strings.ToUpper(s), "B"), int64(1)
+	if i := strings.IndexByte("KMGT", (s + " ")[max(0, len(s)-1)]); i >= 0 {
+		s, unit = s[:len(s)-1], 1<<(10*(i+1))
+	}
+	n, err := strconv.ParseUint(s, 10, 40)
+	return int64(n) * unit, err
 }
 
 // parseDuration accepts Go durations such as 90s or 1h30m, a bare number of

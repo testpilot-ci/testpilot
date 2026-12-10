@@ -38,7 +38,7 @@ END
 
 host=127.0.0.1 port=${BUILD_PORT:-2299} GUEST_USER=runner
 "${machine[@]}" -smp "${CPUS:-4}" -m "${MEMORY:-4G}" -display none \
-  -drive "file=$work/disk,format=qcow2,if=virtio" \
+  -drive "file=$work/disk,format=qcow2,if=virtio,cache=unsafe" \
   -drive "driver=vvfat,dir=$work/seed,label=cidata,read-only=on,if=virtio" \
   -nic "user,model=virtio-net-pci,hostfwd=tcp:$host:$port-:22" &
 qpid=$!
@@ -52,5 +52,6 @@ guest "guest/setup-unix.sh '$(cat "$SSH_KEY.pub")' && rm -r guest" </dev/null
 guest sudo poweroff </dev/null || true
 wait "$qpid"
 qpid=
+sync "$work/disk"
 mv "$work/disk" "$disk"
 echo "Built $disk."

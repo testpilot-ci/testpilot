@@ -8,7 +8,20 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"unsafe"
 )
+
+// hostMemory returns how much memory the host has, and how much is free, in
+// bytes.
+func hostMemory() (total, free int64) {
+	var m struct {
+		length, load                                                     uint32
+		total, free, totalPage, freePage, totalVirtual, freeVirtual, ext uint64
+	}
+	m.length = uint32(unsafe.Sizeof(m))
+	syscall.NewLazyDLL("kernel32.dll").NewProc("GlobalMemoryStatusEx").Call(uintptr(unsafe.Pointer(&m)))
+	return int64(m.total), int64(m.free)
+}
 
 // command runs PowerShell scripts through PowerShell, and anything else
 // directly.

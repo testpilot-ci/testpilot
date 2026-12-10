@@ -1,8 +1,11 @@
-Una tarea va a cualquier runner libre que tenga todas las etiquetas que
-pide.
+Las etiquetas deciden qué tareas recibe un runner. Una tarea pone las
+que necesita en su archivo de flujo de trabajo, y va a cualquier runner
+libre que las tenga todas.
 
-Los runners tienen las etiquetas de LABELS, además de self-hosted, el
-nombre de la máquina y el del grupo.
+    runs-on: [self-hosted, linux, x64]
+
+Los runners tienen las etiquetas de LABELS de su grupo, además de
+self-hosted, el nombre del anfitrión y el del grupo.
 
 Da a un grupo especial una sola etiqueta propia.
 

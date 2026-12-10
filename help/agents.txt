@@ -2,10 +2,14 @@ Agents and people can test their work before they push it. Testpilot
 copies the folder they are in to a fresh machine, runs a command there,
 and deletes the machine.
 
+Install Testpilot and build an image first, as testpilot help setup
+shows. You can skip connecting GitHub.
+
     testpilot try pools/linux.env make test
 
 It exits as the command does. Files that git ignores stay behind, and
-the folder itself is not changed. JOB_TIMEOUT is the longest it may take.
+the folder itself is not changed. JOB_TIMEOUT is the longest it may
+take.
 
 Telling an agent
 
@@ -35,9 +39,9 @@ file for it. There is no need to run the pool.
 
 Staying safe
 
-The command sees the files you send and nothing else of yours. It has the
-same network as the pool's jobs.
+The command sees the files you send and nothing else of yours. It has
+the same network as the pool's jobs.
 
-The agent itself runs outside the machine, as whoever started it. One who
-may use Docker can control the whole host, so prefer rootless Docker or
-qemu.sh. hyperv.ps1 cannot try things yet.
+The agent itself runs outside the machine, as whoever started it. One
+who may use Docker can control the whole host, so prefer rootless Docker
+or qemu.sh. hyperv.ps1 cannot try things yet.

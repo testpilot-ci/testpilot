@@ -10,7 +10,7 @@
 
 Testpilot turns your own machines into CI runners for GitHub Actions, GitLab, Forgejo or any git service.
 
-Every job starts clean on Linux, Windows or macOS, and can test on Android and Apple devices too.
+Yours have no bill by the minute, can be faster than rented ones, and can run Linux, Windows or macOS, with Android and Apple devices too. Every job gets a fresh machine, so nothing one job leaves behind can break the next.
 
 Get a build from the [releases](https://github.com/testpilot-ci/testpilot/releases), or make one with Go 1.27.
 

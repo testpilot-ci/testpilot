@@ -38,5 +38,18 @@ The machine itself reports which job it ran, so treat the repository,
 the commit and the like as a hint. The rest comes from Testpilot and
 GitHub.
 
-A runner's log stops at 10 MB. Logs older than LOG_RETENTION are
-deleted.
+Keeping logs in check
+
+One runner's log may reach LOG_SIZE. All of them together may take up
+LOG_TOTAL, and then the oldest are deleted. Any older than LOG_RETENTION
+are deleted too.
+
+    LOG_SIZE=512MB
+    LOG_TOTAL=10GB
+    LOG_RETENTION=30d
+
+Logs are plain text, so any tool can search or archive them. To keep a
+day for good, save its folder.
+
+    grep -r "went wrong" logs/2026-12-*
+    tar -czf 2026-12-09.tar.gz logs/2026-12-09
