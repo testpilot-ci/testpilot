@@ -6,6 +6,7 @@
 </h1>
 
 [![Join us on Discord](https://img.shields.io/badge/Discord-Join_us-5865F2?logo=discord&logoColor=white)](https://discord.gg/qZnNmYukcK)
+[![Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-black)](LICENSE)
 
 Testpilot turns your own machines into CI runners for GitHub Actions, GitLab, Forgejo or any git service.
 
