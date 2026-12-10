@@ -54,7 +54,7 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method == "GET" && r.URL.Path == "/repos/acme/api/actions/runs/42/attempts/1/jobs":
 		io.WriteString(w, `{"jobs": [
 			{"runner_name": null, "created_at": "2026-12-09T23:10:00Z", "started_at": "2026-12-09T23:10:01Z"},
-			{"id": 9, "runner_name": "srv-a-linux-0-abc", "created_at": "2026-12-09T23:10:32Z", "started_at": "2026-12-09T23:15:36Z"}]}`)
+			{"id": 9, "runner_name": "testpilot-srv-a-linux-0-abc", "created_at": "2026-12-09T23:10:32Z", "started_at": "2026-12-09T23:15:36Z"}]}`)
 	case r.Method == "GET" && r.URL.Path == "/repos/acme/api/actions/jobs/9/logs":
 		io.WriteString(w, "2026-12-09T21:19:13.1Z setting up\n2026-12-09T21:19:14.1Z \x1b[31mwent\x07 wrong\x1b[0m\n2026-12-09T21:19:15.1Z ##[error]exit code 1\n2026-12-09T21:19:16.1Z cleaning up\n")
 	case r.Method == "GET" && r.URL.Path == runners:
@@ -113,7 +113,7 @@ func TestOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, _ := os.ReadFile(out)
-	if want := "srv-a-linux-3-abc 3 JIT-srv-a-linux-3-abc hidden kept runner-linux"; strings.TrimSpace(string(got)) != want {
+	if want := "srv-a-linux-3-abc 3 JIT-testpilot-srv-a-linux-3-abc hidden kept runner-linux"; strings.TrimSpace(string(got)) != want {
 		t.Errorf("backend saw %q, want %q", got, want)
 	}
 	if len(fake.deleted) != 1 {
