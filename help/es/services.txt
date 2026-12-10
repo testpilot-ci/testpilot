@@ -110,6 +110,9 @@ lo ejecuta con una de estas palabras.
             fallar si está ocupado, salvo que TESTPILOT_GONE indique que
             su máquina ya no funciona
     check   probar la conexión e imprimir lo que encontró
+    setup   opcional, para testpilot setup my-script my-team. Crear la
+            conexión con el nombre indicado e imprimir las opciones que
+            necesita, una NOMBRE=valor por línea
 
-Tiene un minuto, y debe salir con un error si algo va mal. Eliminar un
-runner que ya no existe no es un error.
+Tiene un minuto, salvo con setup, y debe salir con un error si algo va
+mal. Eliminar un runner que ya no existe no es un error.

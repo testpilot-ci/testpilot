@@ -33,8 +33,8 @@ type runner struct {
 	gone bool // its machine no longer runs, so it has no job
 }
 
-// A script is a service reached by running a program with start, stop or
-// check. See testpilot help services.
+// A script is a service reached by running a program with start, stop,
+// check or setup. See testpilot help services.
 type script struct {
 	path string
 	env  []string

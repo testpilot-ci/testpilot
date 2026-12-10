@@ -41,6 +41,8 @@ func main() {
 
 	var err error
 	switch cmd {
+	case "setup":
+		err = setup(args)
 	case "run":
 		err = runPool(args)
 	case "check":

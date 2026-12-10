@@ -2,6 +2,7 @@ Testpilot convierte tus propias máquinas en runners de CI. Cada tarea
 recibe un contenedor o una máquina virtual nuevos, que se eliminan
 cuando termina.
 
+    testpilot setup github my-org    conectar GitHub
     testpilot run file...            iniciar un grupo
     testpilot check file...          comprobar su configuración y conexión
     testpilot check --boot file...   además, arrancar una máquina
@@ -32,4 +33,5 @@ Los temas son
     labels     elegir qué tareas recibe un grupo
     logs       ver qué se ejecutó
     security   cómo se protegen tus máquinas
+    badge      presumir de tus pruebas
     config     todas las opciones

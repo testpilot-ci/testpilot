@@ -214,7 +214,9 @@ func (g *GitHub) do(ctx context.Context, method, path, auth string, body, out an
 	if err != nil {
 		return 0, err
 	}
-	req.Header.Set("Authorization", auth)
+	if auth != "" {
+		req.Header.Set("Authorization", auth)
+	}
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
 	req.Header.Set("User-Agent", "testpilot")

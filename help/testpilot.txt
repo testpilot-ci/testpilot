@@ -1,6 +1,7 @@
 Testpilot turns your own machines into CI runners. Every job gets a
 fresh container or virtual machine, which is deleted when the job ends.
 
+    testpilot setup github my-org    connect GitHub
     testpilot run file...            start a pool
     testpilot check file...          check its settings and connection
     testpilot check --boot file...   also boot one machine
@@ -31,4 +32,5 @@ The topics are
     labels     choose which jobs a pool gets
     logs       see what ran
     security   how your machines stay safe
+    badge      show off your tests
     config     every setting

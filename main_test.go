@@ -461,7 +461,7 @@ func TestOpen(t *testing.T) {
 }
 
 func TestHelpTopics(t *testing.T) {
-	for _, topic := range []string{"testpilot", "setup", "backends", "services", "images", "labels", "logs", "security"} {
+	for _, topic := range []string{"testpilot", "setup", "badge", "backends", "services", "images", "labels", "logs", "security"} {
 		if _, err := helpFiles.ReadFile("help/" + topic + ".txt"); err != nil {
 			t.Errorf("help %s: %v", topic, err)
 		}
