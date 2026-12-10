@@ -12,6 +12,7 @@ Group=testpilot
 WorkingDirectory=/var/lib/testpilot
 Environment=TMPDIR=/var/lib/testpilot/tmp
 ExecStartPre=+/usr/bin/install -d -o testpilot -g testpilot /var/lib/testpilot/tmp
+ExecStartPre=+/usr/sbin/nft -f /opt/testpilot/testpilot.nft
 ExecStart=/usr/local/bin/testpilot run /etc/testpilot/host.env /etc/testpilot/pools/%i.env
 Restart=always
 RestartSec=10

@@ -103,9 +103,9 @@ func (e *env) config() config {
 	}
 	// Backends get the memory in MB, whatever the settings say.
 	cfg.Env = append(cfg.Env, fmt.Sprint("CPUS=", cfg.CPUs), fmt.Sprint("MEMORY=", cfg.Memory>>20))
-	// A runner carries only the labels it is given.
-	// Workflows ask for self-hosted, and the host and pool names let a job
-	// pick one machine or pool.
+	// A runner carries only the labels it is given. Workflows ask for
+	// self-hosted, and the host and pool names let a job pick one machine or
+	// pool.
 	has := func(l string) bool {
 		return slices.ContainsFunc(cfg.Labels, func(x string) bool { return strings.EqualFold(x, l) })
 	}

@@ -1,5 +1,6 @@
-A service is where jobs come from. GitHub needs nothing here. For any
-other, set SERVICE to one of these scripts.
+A service is where jobs come from. For any but GitHub, install Testpilot
+as testpilot help setup shows, and set SERVICE to one of these scripts
+rather than connect GitHub.
 
     forgejo.sh   Forgejo 15 or later, such as Codeberg
     gitlab.sh    GitLab, at gitlab.com or a server of your own
@@ -70,8 +71,8 @@ not say whether a job passed, so the logs leave that blank and KEEP does
 nothing.
 
 If your git service is on your local network, the firewall rules block
-it. Allow it in deploy/testpilot.nft, with this line above the rules
-that drop private4 in the forward and output chains.
+it. Allow it in /opt/testpilot/testpilot.nft, with this line above the
+rules that drop private4 in the forward and output chains.
 
     ip daddr 192.168.1.5 tcp dport 443 accept
 

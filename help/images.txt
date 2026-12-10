@@ -5,6 +5,9 @@ Rebuild yours once a month or so, with --no-cache if you use Docker.
 GitHub stops sending jobs to old runners, and Testpilot logs a warning
 when an image has one.
 
+Run these commands in the folder you downloaded, as testpilot help setup
+shows.
+
 Linux containers
 
     docker build -t testpilot/runner-linux -f images/linux/Dockerfile images
@@ -137,8 +140,8 @@ every job.
 
 Faster checkouts
 
-Put a clone of your project in the image too, where actions/checkout will
-find it. Each job then fetches only what has changed since.
+Put a clone of your project in the image too, where actions/checkout
+will find it. Each job then fetches only what has changed since.
 
     FROM testpilot/runner-linux
     RUN git clone -q -c core.checkStat=minimal -c core.trustctime=false https://github.com/you/app _work/app/app
@@ -157,9 +160,9 @@ Build the image on one machine, and push it to your registry.
 
     docker build -q -t registry.example.com/ci . && docker push -q registry.example.com/ci
 
-Set IMAGE to that name everywhere, and let cron pull it on every machine.
-Only the layers that changed are downloaded, and a job starts with all of
-it in place.
+Set IMAGE to that name everywhere, and let cron pull it on every
+machine. Only the layers that changed are downloaded, and a job starts
+with all of it in place.
 
     30 4 * * * docker pull -q registry.example.com/ci && docker image prune -f
 

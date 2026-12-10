@@ -3,11 +3,11 @@
 # DISK, which is deleted afterwards. Guests of the host's own ARCH run at full
 # speed, with KVM on Linux and HVF on a Mac, and others are emulated. On Linux,
 # FIRST_CPU gives each slot cores of its own, if there are enough.
-# Settings are DISK, ARCH (the host's), CPUS (4), FIRST_CPU, MEMORY in MB (8192),
-# BASE_PORT (2200), DISK_IF (virtio), QEMU_BIN, QEMU_ARGS, those in lib.sh,
-# SHARE, a folder that jobs on Linux find at /share, KEEP, how many machines
-# with failed jobs to keep, and INSTANT (off), which starts Linux machines by
-# resuming a saved one.
+# Settings are DISK, ARCH (the host's), CPUS (4), FIRST_CPU, MEMORY in MB
+# (8192), BASE_PORT (2200), DISK_IF (virtio), QEMU_BIN, QEMU_ARGS, those in
+# lib.sh, SHARE, a folder that jobs on Linux find at /share, KEEP, how many
+# machines with failed jobs to keep, and INSTANT (off), which starts Linux
+# machines by resuming a saved one.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/lib.sh"
@@ -35,10 +35,12 @@ if [ -n "${SHARE:-}" ]; then
   machine+=(-virtfs "local,path=$SHARE,mount_tag=share,security_model=mapped-xattr")
   GUEST_CMD="sudo mkdir -p /share && sudo mount -t 9p -o trans=virtio,msize=262144 share /share && $GUEST_CMD"
 fi
+
 # A saved machine is only good for ones just like it, whatever their slot.
 like="$(uname -r) $DISK ${DISK_IF:-} ${machine[*]/$port/}"
 mine=
 if [ -n "${FIRST_CPU:-}" ] && mine=$(cores "${CPUS:-4}"); then machine=(taskset -c "$mine" "${machine[@]}"); fi
+
 # boot starts the machine on the disk $1. Most disks are soon thrown away, so
 # the host need not wait until their data is safe, which is much faster.
 cache=unsafe

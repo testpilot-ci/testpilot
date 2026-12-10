@@ -198,8 +198,7 @@ func backend(ctx context.Context, cfg config, name, key string, slot int, onLine
 		sc := bufio.NewScanner(pr)
 		sc.Buffer(nil, 1<<20)
 		for sc.Scan() {
-			line := printable(sc.Text())
-			onLine(line)
+			onLine(printable(sc.Text()))
 		}
 		io.Copy(io.Discard, pr)
 	}()

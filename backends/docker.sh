@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Runs one job in a throwaway Linux container.
-# Settings are IMAGE, CPUS (4), MEMORY in MB (8192), FIRST_CPU (0), NETWORK (testpilot),
-# DOCKER_ARGS, SHARE, a folder that jobs find at /share, and KEEP, how many
-# containers with failed jobs to keep.
+# Settings are IMAGE, CPUS (4), MEMORY in MB (8192), FIRST_CPU (0), NETWORK
+# (testpilot), DOCKER_ARGS, SHARE, a folder that jobs find at /share, and
+# KEEP, how many containers with failed jobs to keep.
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"
 : "${IMAGE:?set IMAGE to a runner image, such as testpilot/runner-linux}"

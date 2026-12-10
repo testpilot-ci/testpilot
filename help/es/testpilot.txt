@@ -1,6 +1,39 @@
-Testpilot convierte tus propias máquinas en runners de CI. Cada tarea
-recibe un contenedor o una máquina virtual nuevos, que se eliminan
-cuando termina.
+La CI prueba tu código cada vez que lo subes. Testpilot hace ese trabajo
+en tus propios ordenadores, para la CI que ya usas, como GitHub Actions.
+
+Por qué usarlo
+
+Las máquinas de GitHub se alquilan por minutos. Las tuyas no tienen esa
+factura, pueden ser más rápidas y pueden usar sistemas que nadie alquila.
+
+Pero las tareas que comparten una máquina se estorban. Una deja archivos
+y la siguiente falla. Por eso Testpilot da a cada tarea una máquina
+nueva, y después la elimina.
+
+Cómo funciona
+
+    1. Testpilot inicia una máquina nueva en tu ordenador.
+    2. Dentro, un runner espera una tarea de GitHub.
+    3. La tarea se ejecuta y ves el resultado en GitHub, como siempre.
+    4. Testpilot elimina la máquina e inicia otra.
+
+Palabras útiles
+
+    job        tarea, el trabajo que hace tu CI, como ejecutar pruebas
+    runner     el programa que hace una tarea
+    machine    máquina, el contenedor o la máquina virtual de una tarea
+    image      imagen, la plantilla de la que se copia cada máquina
+    host       anfitrión, tu ordenador, donde funcionan las máquinas
+    pool       grupo de runners iguales, como cuatro para Linux
+    backend    el script que crea las máquinas
+    service    servicio, de donde vienen las tareas, como GitHub
+
+Primeros pasos
+
+testpilot help setup muestra cómo descargarlo, instalarlo y ejecutar tu
+primera tarea.
+
+Comandos
 
     testpilot setup github my-org    conectar GitHub
     testpilot run file...            iniciar un grupo
@@ -15,15 +48,17 @@ cuando termina.
     testpilot open [runner] file...    explorar una máquina que se conservó
     testpilot help topic             leer sobre un tema
 
-Un grupo es un conjunto de runners iguales. Su configuración viene de
-dos archivos, host.env para toda la máquina y otro para el grupo.
+Configuración
+
+La configuración de un grupo viene de dos archivos. host.env es para
+todo el anfitrión, y el otro es para ese grupo.
 
     cd /etc/testpilot
     testpilot check host.env pools/linux.env
     testpilot run host.env pools/linux.env
 
-Cada línea es NOMBRE=valor, y si algo se repite vale el último archivo.
-No se leen las variables de tu terminal.
+Cada línea es NOMBRE=valor. Si algo está en los dos archivos, vale el
+último. No se leen las variables de tu terminal.
 
 Los temas son
 

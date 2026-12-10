@@ -1,8 +1,7 @@
 #!/usr/sbin/nft -f
 # Keeps runners off the local network and off this host, so that a job can
-# reach the internet and nothing else. Load it with sudo nft -f, and include
-# it from /etc/nftables.conf to keep it across reboots. Containers are known
-# by their bridge, tp0. QEMU guests are known by their owner, because user
+# reach the internet and nothing else. testpilot@.service loads it whenever a
+# pool starts. Containers are known by their bridge, tp0. QEMU guests are known by their owner, because user
 # mode networking runs inside the qemu process as the testpilot user.
 
 define private4 = { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, 169.254.0.0/16 }

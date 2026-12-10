@@ -5,6 +5,9 @@ Rehaz las tuyas más o menos cada mes, con --no-cache si usas Docker.
 GitHub deja de enviar tareas a los runners antiguos, y Testpilot avisa
 en su registro cuando una imagen tiene uno.
 
+Ejecuta estos comandos en la carpeta que descargaste, como muestra
+testpilot help setup.
+
 Contenedores Linux
 
     docker build -t testpilot/runner-linux -f images/linux/Dockerfile images
@@ -148,8 +151,8 @@ entonces.
     RUN git clone -q -c core.checkStat=minimal -c core.trustctime=false https://github.com/you/app _work/app/app
 
 La carpeta es el nombre del repositorio, dos veces. En la imagen de una
-máquina virtual es ~/actions-runner/_work/app/app. Créala con --no-cache,
-para que el clon sea nuevo cada vez.
+máquina virtual es ~/actions-runner/_work/app/app. Créala con
+--no-cache, para que el clon sea nuevo cada vez.
 
 La imagen contiene entonces tu código, así que resérvala, junto con su
 grupo, a quienes puedan leerlo. Un repositorio privado necesita un token

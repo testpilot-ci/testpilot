@@ -1,26 +1,39 @@
-A backend boots a machine, runs one job on it and deletes the machine.
-Each pool names one in RUN.
+A backend is the script that makes a machine for each job, and deletes
+it afterwards. Each pool names one in RUN.
 
     docker.sh    Linux containers on Linux, ready in seconds
     qemu.sh      Linux and Windows machines, on Linux or a Mac
     hyperv.ps1   Linux and Windows machines, on Windows
     tart.sh      macOS and Linux machines, on a Mac
 
+Containers start fastest. A virtual machine is a whole computer in
+software, for jobs that need Windows, macOS or more than a container
+allows.
+
 The top of each script lists its settings. To move a pool to another
 system, change RUN and its image, then restart it.
 
 Sharing a host
 
-CPUS and MEMORY are what each machine gets, and SIZE is how many run at
-once. A pool will not start if its machines, with those of the host's
-other pools, could use more than nine tenths of the memory. Give every
-pool the same LOG_DIR, as that is how they find each other.
+Say how many machines a pool runs at once, and what each one gets.
 
-Give each qemu.sh pool its own BASE_PORT, and each docker.sh pool its
-own FIRST_CPU. On Linux, setting FIRST_CPU in a qemu.sh pool gives its
-machines cores of their own too. Do so if the host sets cores aside with
-isolcpus, or each machine will use only one of them. Apple allows two
-macOS machines at a time on one Mac.
+    SIZE=4
+    CPUS=2
+    MEMORY=4GB
+
+This pool can use 16 GB of memory. Testpilot will not start a pool that
+could run the host out, and leaves a tenth for the host itself. Give all
+pools the same LOG_DIR, as that is how they find each other.
+
+Two more settings keep pools out of each other's way.
+
+    BASE_PORT   for qemu.sh, the first network port a pool uses
+    FIRST_CPU   on Linux, the first of the cores a pool keeps to
+
+On a host that sets cores aside with isolcpus, always set FIRST_CPU, or
+each virtual machine will use only one core.
+
+Apple allows two macOS machines at a time on one Mac.
 
 Sharing files
 
