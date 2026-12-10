@@ -38,8 +38,10 @@ fi
 # A saved machine is only good for ones just like it, whatever their slot.
 like="$(uname -r) $DISK ${DISK_IF:-} ${machine[*]/$port/}"
 if [ -n "${FIRST_CPU:-}" ] && mine=$(cores "${CPUS:-4}"); then machine=(taskset -c "$mine" "${machine[@]}"); fi
-# boot starts the machine on the disk $1.
-boot() { exec "${machine[@]}" -drive "file=$1,if=${DISK_IF:-virtio}" "${@:2}"; }
+# boot starts the machine on the disk $1. Most disks are soon thrown away, so
+# the host need not wait until their data is safe, which is much faster.
+cache=unsafe
+boot() { exec "${machine[@]}" -drive "file=$1,if=${DISK_IF:-virtio},cache=$cache" "${@:2}"; }
 
 # testpilot open wants a shell in a copy of a machine that was kept.
 if [ "${1:-}" = open ]; then
@@ -67,7 +69,7 @@ save() {
     clone "$DISK" "$saved/disk"
     mkfifo "$saved/monitor"
     exec 9<>"$saved/monitor"
-    boot "$saved/disk" -monitor stdio <&9 >/dev/null 8>&- &
+    cache=writeback boot "$saved/disk" -monitor stdio <&9 >/dev/null 8>&- &
     qpid=$!
     guest_wait "$qpid"
     guest 'systemctl is-system-running --wait >/dev/null; sync' </dev/null

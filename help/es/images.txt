@@ -138,6 +138,18 @@ la rehaga cada noche.
 Créala solo desde tu rama principal, porque lo que hay en la imagen
 llega a todas las tareas.
 
+Muchas máquinas
+
+Crea la imagen en una máquina y súbela a tu registro.
+
+    docker build -q -t registry.example.com/ci . && docker push -q registry.example.com/ci
+
+Pon ese nombre en IMAGE en todas, y deja que cron la descargue en cada
+máquina. Solo se descargan las capas que cambiaron, y cada tarea empieza
+con todo listo.
+
+    30 4 * * * docker pull -q registry.example.com/ci && docker image prune -f
+
 Caché
 
 La caché de GitHub funciona tal cual, y la comparten todas tus máquinas.

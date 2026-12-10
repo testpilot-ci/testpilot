@@ -24,7 +24,7 @@ pid=$!
 # Stop early if the machine does not start, rather than wait for its address.
 until host=$(tart ip "$vm" 2>/dev/null); do
   kill -0 "$pid" 2>/dev/null || { echo "the VM exited while booting" >&2; exit 1; }
-  sleep 2
+  sleep 0.5
 done
 port=22
 guest_wait "$pid"

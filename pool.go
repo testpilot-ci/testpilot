@@ -31,6 +31,8 @@ type pool struct {
 
 	mu    sync.Mutex
 	slots []slot
+
+	tidying sync.WaitGroup // after runners that are gone
 }
 
 // A slot is what one runner is doing, as testpilot status shows it.
@@ -75,6 +77,7 @@ func (p *pool) run(ctx context.Context) {
 		wg.Go(func() { p.keepAlive(ctx, n) })
 	}
 	wg.Wait()
+	p.tidying.Wait()
 }
 
 func (p *pool) listen() (net.Listener, error) {

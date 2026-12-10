@@ -42,7 +42,7 @@ try {
     $up = $false
     if ($ip) { & { $ErrorActionPreference = 'Continue'; ssh @ssh "$user@$ip" exit 0 2>$null }; $up = $LASTEXITCODE -eq 0 }
     if ($up) { break }
-    Start-Sleep 3
+    Start-Sleep 1
   }
   $env:TESTPILOT_KEY | ssh @ssh "$user@$ip" $guestCmd
   exit $LASTEXITCODE

@@ -135,6 +135,18 @@ every night.
 Build only from your main branch, because what is in the image reaches
 every job.
 
+Many machines
+
+Build the image on one machine, and push it to your registry.
+
+    docker build -q -t registry.example.com/ci . && docker push -q registry.example.com/ci
+
+Set IMAGE to that name everywhere, and let cron pull it on every machine.
+Only the layers that changed are downloaded, and a job starts with all of
+it in place.
+
+    30 4 * * * docker pull -q registry.example.com/ci && docker image prune -f
+
 Caching
 
 GitHub's own cache works as it is, and all your machines share it. For a

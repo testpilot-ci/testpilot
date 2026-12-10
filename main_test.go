@@ -102,6 +102,12 @@ func testConfig(run string) config {
 	return config{Pool: "linux", Host: "srv-a", Labels: []string{"linux"}, Run: run, Backend: "backend.sh", Size: 4, Timeout: time.Minute}
 }
 
+// once runs one runner, and waits until all trace of it is gone.
+func once(t *testing.T, p *pool, name string, n int) error {
+	defer p.tidying.Wait()
+	return p.once(t.Context(), name, n)
+}
+
 func TestOnce(t *testing.T) {
 	fake := &fakeGitHub{}
 	gh := newGitHub(t, fake)
@@ -113,7 +119,7 @@ func TestOnce(t *testing.T) {
 		`"Running job: test"; $k = if ($env:GITHUB_APP_KEY) { $env:GITHUB_APP_KEY } else { 'hidden' }; "$env:TESTPILOT_NAME $env:TESTPILOT_SLOT $env:TESTPILOT_KEY $k $env:GITHUB_TOKEN $env:IMAGE" | Set-Content -Encoding ascii '`+out+`'`))
 	cfg.Env = []string{"IMAGE=runner-linux"}
 
-	if err := newPool(cfg, gh).once(t.Context(), "srv-a-linux-3-abc", 3); err != nil {
+	if err := once(t, newPool(cfg, gh), "srv-a-linux-3-abc", 3); err != nil {
 		t.Fatal(err)
 	}
 	got, _ := os.ReadFile(out)
@@ -124,7 +130,7 @@ func TestOnce(t *testing.T) {
 		t.Errorf("deleted %v, want the one runner", fake.deleted)
 	}
 
-	newPool(cfg, gh).once(t.Context(), "srv-a-linux-3-def", 3)
+	once(t, newPool(cfg, gh), "srv-a-linux-3-def", 3)
 	if fake.tokens != 1 {
 		t.Errorf("fetched %d installation tokens, want 1", fake.tokens)
 	}
@@ -137,7 +143,7 @@ func TestOutputLimit(t *testing.T) {
 	gh := newGitHub(t, &fakeGitHub{})
 	cfg := testConfig(writeScript(t, `echo "Running job: test"; yes "$(printf %01000d 0)" | head -n 12000; echo "Job test completed with result: Failed"`, ""))
 	cfg.LogDir, cfg.LogSize = t.TempDir(), 10<<20
-	if err := newPool(cfg, gh).once(t.Context(), "loud", 0); err != nil {
+	if err := once(t, newPool(cfg, gh), "loud", 0); err != nil {
 		t.Fatal(err)
 	}
 	runs, _ := recentRuns(cfg.LogDir, 1)
@@ -151,7 +157,7 @@ func TestOutputLimit(t *testing.T) {
 
 func TestNoJobIsAFailure(t *testing.T) {
 	gh := newGitHub(t, &fakeGitHub{})
-	if err := newPool(testConfig(writeScript(t, "exit 0", "exit 0")), gh).once(t.Context(), "idle", 0); err != errNoJob {
+	if err := once(t, newPool(testConfig(writeScript(t, "exit 0", "exit 0")), gh), "idle", 0); err != errNoJob {
 		t.Errorf("a runner that took no job gave %v, want %v", err, errNoJob)
 	}
 }
@@ -179,7 +185,7 @@ func TestIdleRunnerExpires(t *testing.T) {
 	cfg := testConfig(writeScript(t, "sleep 60", "Start-Sleep 60"))
 	cfg.TTL = 300 * time.Millisecond
 	start := time.Now()
-	if err := newPool(cfg, gh).once(t.Context(), "idle", 0); err != nil {
+	if err := once(t, newPool(cfg, gh), "idle", 0); err != nil {
 		t.Errorf("an expired runner is not a failure, got %v", err)
 	}
 	if d := time.Since(start); d < cfg.TTL || d > 10*time.Second {
@@ -192,7 +198,7 @@ func TestBusyRunnerIsNotExpired(t *testing.T) {
 	cfg := testConfig(writeScript(t, "sleep 1", "Start-Sleep 1"))
 	cfg.TTL = 100 * time.Millisecond
 	start := time.Now()
-	newPool(cfg, gh).once(t.Context(), "busy", 0)
+	once(t, newPool(cfg, gh), "busy", 0)
 	if d := time.Since(start); d < time.Second {
 		t.Errorf("busy runner was cut short after %v", d)
 	}
@@ -202,13 +208,13 @@ func TestBootTimeout(t *testing.T) {
 	gh := newGitHub(t, &fakeGitHub{})
 	cfg := testConfig(writeScript(t, "sleep 60", "Start-Sleep 60"))
 	cfg.Boot = 300 * time.Millisecond
-	if err := newPool(cfg, gh).once(t.Context(), "stuck", 0); err != errBoot {
+	if err := once(t, newPool(cfg, gh), "stuck", 0); err != errBoot {
 		t.Errorf("a machine that never started gave %v, want %v", err, errBoot)
 	}
 
 	cfg.Run = writeScript(t, "echo Listening for Jobs; echo Running job: test; sleep 1", `"Listening for Jobs"; "Running job: test"; Start-Sleep 1`)
 	cfg.Boot = 20 * time.Second
-	if err := newPool(cfg, gh).once(t.Context(), "fine", 0); err != nil {
+	if err := once(t, newPool(cfg, gh), "fine", 0); err != nil {
 		t.Errorf("a machine that started gave %v", err)
 	}
 }
@@ -299,7 +305,7 @@ func TestRunLog(t *testing.T) {
 		`"Listening for Jobs"; "Running job: test"; "::testpilot:: REPOSITORY=acme/api"; "::testpilot:: RUN_ID=42"; "::testpilot:: RUN_ATTEMPT=1"; [Console]::Error.WriteLine("boot noise"); "Job test completed with result: Succeeded"`))
 	cfg.LogDir = t.TempDir()
 
-	if err := newPool(cfg, gh).once(t.Context(), "srv-a-linux-0-abc", 0); err != nil {
+	if err := once(t, newPool(cfg, gh), "srv-a-linux-0-abc", 0); err != nil {
 		t.Fatal(err)
 	}
 	runs, err := recentRuns(cfg.LogDir, 10)
@@ -678,7 +684,7 @@ func TestServiceScript(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg.Labels = []string{"self-hosted", "linux"}
-	if err := newPool(cfg, svc).once(t.Context(), "srv-a-linux-0-abc", 0); err != nil {
+	if err := once(t, newPool(cfg, svc), "srv-a-linux-0-abc", 0); err != nil {
 		t.Fatal(err)
 	}
 	got, _ := os.ReadFile(calls)

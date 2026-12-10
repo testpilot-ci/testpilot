@@ -57,7 +57,7 @@ func (p *pool) keepAlive(ctx context.Context, n int) {
 	p.set(n, slot{State: "stopped", Since: time.Now()})
 }
 
-// once registers a runner, runs the backend for it, and cleans up after it.
+// once registers a runner, runs the backend for it, and tidies up after it.
 func (p *pool) once(ctx context.Context, name string, n int) error {
 	cfg, svc := p.cfg, p.svc
 	p.set(n, slot{State: "starting", Since: time.Now(), Runner: name})
@@ -65,17 +65,6 @@ func (p *pool) once(ctx context.Context, name string, n int) error {
 	if err != nil {
 		return err
 	}
-	defer func() {
-		// The service removes a runner once its job is done. This catches
-		// the ones that never got that far.
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
-		defer cancel()
-		reg.gone = true
-		if err := svc.Stop(ctx, reg); err != nil {
-			slog.Warn("could not delete runner", "runner", name, "err", err)
-		}
-	}()
-
 	ctx, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
 	go p.retire(ctx, stop, reg, n)
@@ -113,18 +102,28 @@ func (p *pool) once(ctx context.Context, name string, n int) error {
 	if stopped && rec.Result == "" {
 		rec.Result = "stopped"
 	}
-	if gh, ok := svc.(*GitHub); ok && rec.RunID != "" && !stopped {
-		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-		if d, err := gh.QueueTime(ctx, rec); err == nil {
-			ms := d.Milliseconds()
-			rec.QueueMS = &ms
+	// The slot need not wait for this before it starts its next runner.
+	ctx = context.WithoutCancel(ctx)
+	p.tidying.Go(func() {
+		// The service removes a runner once its job is done. This catches
+		// the ones that never got that far.
+		ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+		reg.gone = true
+		if err := svc.Stop(ctx, reg); err != nil {
+			slog.Warn("could not delete runner", "runner", name, "err", err)
 		}
-		gh.warnOld(ctx, rec.Version)
-		cancel()
-	}
-	log.close(&rec)
-	slog.Info("runner finished", "runner", name, "result", rec.Result, "repository", rec.Repository,
-		"job_ms", rec.JobMS, "total_ms", rec.TotalMS, "expired", rec.Expired, "err", rec.Error)
+		if gh, ok := svc.(*GitHub); ok && rec.RunID != "" && !stopped {
+			if d, err := gh.QueueTime(ctx, rec); err == nil {
+				ms := d.Milliseconds()
+				rec.QueueMS = &ms
+			}
+			gh.warnOld(ctx, rec.Version)
+		}
+		log.close(&rec)
+		slog.Info("runner finished", "runner", name, "result", rec.Result, "repository", rec.Repository,
+			"job_ms", rec.JobMS, "total_ms", rec.TotalMS, "expired", rec.Expired, "err", rec.Error)
+	})
 	return err
 }
 
