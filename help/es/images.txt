@@ -87,7 +87,7 @@ Crea la imagen y úsala en un grupo de qemu.sh.
 Inicia el teléfono en tu tarea antes de probar.
 
     - run: |
-        ~/android/emulator/emulator -avd phone -no-window -no-audio -no-snapshot &
+        ~/android/emulator/emulator -avd phone -no-window -no-audio -no-snapshot >emulator.log 2>&1 &
         until [ "$(~/android/platform-tools/adb shell getprop sys.boot_completed)" = 1 ]; do sleep 2; done
 
 Para una tele, un reloj o un coche, elige otro sistema de sdkmanager
