@@ -8,7 +8,7 @@
   <key>ProgramArguments</key>
   <array>
     <string>/usr/local/bin/testpilot</string><string>run</string>
-    <string>/usr/local/etc/testpilot/github.env</string>
+    <string>/usr/local/etc/testpilot/host.env</string>
     <string>/usr/local/etc/testpilot/pools/macos.env</string>
   </array>
   <key>EnvironmentVariables</key>
