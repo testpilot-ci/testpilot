@@ -22,5 +22,8 @@ de cada commit.
 
     https://github.com/apps/testpilot-ci
 
-GitHub avisa entonces a nuestro servidor cuando tus tareas empiezan y
+GitHub muestra su propio logo junto a cada tarea, sea cual sea la
+máquina. Esta fila cuenta las que se ejecutaron en las tuyas.
+
+GitHub también avisa a nuestro servidor cuando tus tareas empiezan y
 terminan, para que pueda añadir la fila. No puede ver tu código.

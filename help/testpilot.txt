@@ -1,10 +1,11 @@
-CI tests your code whenever you push it. Testpilot runs that work on your
-own computers, for the CI you already use, such as GitHub or GitLab.
+CI tests your code whenever you push it. Testpilot runs that work on
+your own computers, for the CI you already use, such as GitHub or
+GitLab.
 
 Why use it
 
-CI services rent out machines by the minute. Yours have no such bill, can
-be faster, and can run systems that nobody rents out.
+CI services rent out machines by the minute. Yours have no such bill,
+can be faster, and can run systems that nobody rents out.
 
 But jobs that share a machine get in each other's way. One leaves files
 behind, and the next one breaks. So Testpilot gives every job a fresh

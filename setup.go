@@ -144,9 +144,11 @@ func (g *GitHub) create(ctx context.Context, ln net.Listener, web string) (strin
 		form = web + "/settings/apps/new?state=" + state
 		permissions = map[string]string{"actions": "read", "administration": "write"}
 	}
+	// GitHub takes a name of 34 letters or fewer, and only if nobody has it.
 	name := "Testpilot " + owner
+	name = name[:min(len(name), 29)] + " " + strings.ToLower(rand.Text()[:4])
 	manifest, err := json.Marshal(map[string]any{
-		"name":                name[:min(len(name), 34)], // the longest GitHub takes
+		"name":                name,
 		"url":                 "https://testpilot.ci",
 		"hook_attributes":     map[string]any{"url": "https://testpilot.ci", "active": false},
 		"redirect_url":        here + "/done",
