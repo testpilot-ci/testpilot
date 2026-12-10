@@ -10,16 +10,17 @@ import (
 	"syscall"
 )
 
-// command runs PowerShell backends through PowerShell, and anything else
+// command runs PowerShell scripts through PowerShell, and anything else
 // directly.
-func command(ctx context.Context, path string) *exec.Cmd {
+func command(ctx context.Context, path string, args ...string) *exec.Cmd {
 	if isScript(path) {
-		return exec.CommandContext(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", path)
+		args = append([]string{"-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", path}, args...)
+		return exec.CommandContext(ctx, "powershell.exe", args...)
 	}
-	return exec.CommandContext(ctx, path)
+	return exec.CommandContext(ctx, path, args...)
 }
 
-func findBackend(path string) error {
+func findProgram(path string) error {
 	if isScript(path) {
 		_, err := os.Stat(path)
 		return err

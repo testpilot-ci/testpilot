@@ -1,5 +1,6 @@
 Testpilot needs a GitHub App to register runners, a host to run on, and
-at least one pool.
+at least one pool. To use Forgejo or a service of your own instead of
+GitHub, see testpilot help services.
 
 The GitHub App
 
@@ -16,7 +17,7 @@ The GitHub App
     4. Create a runner group that only your private repositories may use.
        Leave public repositories off. The group's ID is in its address.
 
-These go in github.env, which every pool on a host shares.
+These go in host.env, which every pool on a host shares.
 
     GITHUB_TARGET=my-org
     GITHUB_APP_ID=123456
@@ -31,11 +32,11 @@ A Linux host
     sudo usermod -aG docker,kvm testpilot
     sudo install -m 755 testpilot /usr/local/bin/
     sudo mkdir -p /opt/testpilot /etc/testpilot/pools
-    sudo cp -r backends /opt/testpilot/
+    sudo cp -r backends services /opt/testpilot/
     sudo cp deploy/testpilot@.service /etc/systemd/system/
     sudo nft -f deploy/testpilot.nft
 
-Put github.env and the key in /etc/testpilot, owned by testpilot and
+Put host.env and the key in /etc/testpilot, owned by testpilot and
 readable by nobody else. Put one file per pool in /etc/testpilot/pools,
 starting from the examples in deploy/pools. Then start a pool.
 
@@ -48,7 +49,7 @@ A Mac
     sudo install -m 755 testpilot /usr/local/bin/
     sudo mkdir -p /usr/local/opt/testpilot /usr/local/etc/testpilot/pools /usr/local/var/testpilot
     sudo chown -R "$USER" /usr/local/opt/testpilot /usr/local/etc/testpilot /usr/local/var/testpilot
-    cp -r backends /usr/local/opt/testpilot/
+    cp -r backends services /usr/local/opt/testpilot/
     cp deploy/testpilot.plist ~/Library/LaunchAgents/testpilot.macos.plist
     launchctl load -w ~/Library/LaunchAgents/testpilot.macos.plist
 
@@ -63,10 +64,10 @@ in System Settings.
 A Windows PC
 
 Turn on Hyper-V, then put testpilot.exe and the backends folder in
-C:\testpilot, with github.env and a pools folder beside them. Start each
+C:\testpilot, with host.env and a pools folder beside them. Start each
 pool at boot with Task Scheduler.
 
-    schtasks /create /tn testpilot-windows-hyperv /sc onstart /ru SYSTEM /tr "C:\testpilot\testpilot.exe run C:\testpilot\github.env C:\testpilot\pools\windows-hyperv.env"
+    schtasks /create /tn testpilot-windows-hyperv /sc onstart /ru SYSTEM /tr "C:\testpilot\testpilot.exe run C:\testpilot\host.env C:\testpilot\pools\windows-hyperv.env"
 
 The Linux build also runs inside WSL2 on Windows 11, where docker.sh and
 qemu.sh work as they do on a Linux host.
@@ -74,7 +75,7 @@ qemu.sh work as they do on a Linux host.
 Before starting a pool, boot one machine with it. This catches a bad
 image, a missing tool or a wrong GUEST_CMD before any job does.
 
-    testpilot check --boot github.env pools/linux.env
+    testpilot check --boot host.env pools/linux.env
 
 Once a pool is running, its runners appear under the organization's
 Actions settings, and workflows reach them by label. See testpilot help

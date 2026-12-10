@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Runs exactly one Forgejo job, with the line services/forgejo.sh made, from
+# TESTPILOT_KEY or standard input.
+set -euo pipefail
+key=${TESTPILOT_KEY:-}
+[ -n "$key" ] || read -r key
+unset TESTPILOT_KEY
+read -r _ uuid token url labels <<<"$key"
+
+args=()
+for label in $labels; do args+=(--label "$label:host"); done
+cd "$(mktemp -d)"
+(umask 077; echo "$token" > token)
+
+# The run log looks for the lines that GitHub's runner prints.
+forgejo-runner one-job --wait --url "$url" --uuid "$uuid" --token-url "file://$PWD/token" "${args[@]}" 2>&1 |
+  while IFS= read -r line; do
+    echo "$line"
+    case $line in
+      *"declared successfully"*) echo "Listening for Jobs" ;;
+      *"msg=\"task "*" repo is "*)
+        repo=${line#*repo is }
+        echo "::testpilot:: REPOSITORY=${repo%% *}"
+        echo "Running job: ${repo%% *}" ;;
+    esac
+  done

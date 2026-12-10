@@ -43,7 +43,7 @@ try {
     Start-Sleep 3
   }
   if (-not $up) { throw "$name did not answer over SSH within five minutes, at address '$ip'" }
-  $env:TESTPILOT_JIT | ssh @ssh "$user@$ip" $guestCmd
+  $env:TESTPILOT_KEY | ssh @ssh "$user@$ip" $guestCmd
   exit $LASTEXITCODE
 } finally {
   Stop-VM -Name $name -TurnOff -Force -ErrorAction SilentlyContinue

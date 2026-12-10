@@ -26,8 +26,8 @@ import (
 )
 
 // GitHub speaks to the GitHub API as an App. It knows just enough to create,
-// count and delete runners, and to see how long their jobs waited. Target is an organization, or owner/repo for a
-// personal account.
+// count and delete runners, and to see how long their jobs waited. Target is
+// an organization, or owner/repo for a personal account.
 type GitHub struct {
 	API       string
 	Target    string
@@ -49,9 +49,8 @@ func (g *GitHub) runnersPath() string {
 	return "/orgs/" + g.Target + "/actions/runners"
 }
 
-// JITConfig registers a runner that is good for one job and returns its ID
-// and the configuration the runner needs to start.
-func (g *GitHub) JITConfig(ctx context.Context, name string, labels []string) (int64, string, error) {
+// Start registers a runner that is good for one job.
+func (g *GitHub) Start(ctx context.Context, name string, labels []string) (runner, error) {
 	body := map[string]any{"name": name, "runner_group_id": g.GroupID, "labels": labels, "work_folder": "_work"}
 	var out struct {
 		Runner struct {
@@ -60,12 +59,12 @@ func (g *GitHub) JITConfig(ctx context.Context, name string, labels []string) (i
 		JIT string `json:"encoded_jit_config"`
 	}
 	if _, err := g.call(ctx, "POST", g.runnersPath()+"/generate-jitconfig", body, &out); err != nil {
-		return 0, "", err
+		return runner{}, err
 	}
 	if out.JIT == "" {
-		return 0, "", errors.New("GitHub returned an empty runner configuration")
+		return runner{}, errors.New("GitHub returned an empty runner configuration")
 	}
-	return out.Runner.ID, out.JIT, nil
+	return runner{name: name, id: out.Runner.ID, key: out.JIT}, nil
 }
 
 // QueueTime returns how long a job waited before the named runner took it. It
@@ -101,23 +100,24 @@ func (g *GitHub) QueueTime(ctx context.Context, repo, runID, attempt, runner str
 	return 0, errors.New("the run has no job for this runner")
 }
 
-// DeleteRunner removes a runner. A runner that is already gone is not an error.
-func (g *GitHub) DeleteRunner(ctx context.Context, id int64) error {
-	status, err := g.call(ctx, "DELETE", fmt.Sprintf("%s/%d", g.runnersPath(), id), nil, nil)
+// Stop removes a runner. GitHub refuses if it is running a job.
+func (g *GitHub) Stop(ctx context.Context, r runner) error {
+	status, err := g.call(ctx, "DELETE", fmt.Sprintf("%s/%d", g.runnersPath(), r.id), nil, nil)
 	if status == http.StatusNotFound {
 		return nil
 	}
 	return err
 }
 
-// CountRunners returns how many runners are registered. testpilot check
-// uses it to prove the App can see them.
-func (g *GitHub) CountRunners(ctx context.Context) (int, error) {
+// Check counts the runners, to prove the App can see them.
+func (g *GitHub) Check(ctx context.Context) (string, error) {
 	var out struct {
 		Total int `json:"total_count"`
 	}
-	_, err := g.call(ctx, "GET", g.runnersPath()+"?per_page=1", nil, &out)
-	return out.Total, err
+	if _, err := g.call(ctx, "GET", g.runnersPath()+"?per_page=1", nil, &out); err != nil {
+		return "", fmt.Errorf("GitHub refused the App\n%w", err)
+	}
+	return fmt.Sprintf("The App can manage runners for %s, which has %d registered right now.", g.Target, out.Total), nil
 }
 
 func (g *GitHub) call(ctx context.Context, method, path string, body, out any) (int, error) {
