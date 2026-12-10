@@ -148,6 +148,7 @@ func bootOne(cfg config, svc service) error {
 
 	var ready atomic.Bool
 	err = backend(ctx, cfg, name, reg.key, cfg.Size, func(s string) {
+		fmt.Printf("[%s] %s\n", name, s)
 		if strings.Contains(s, "Listening for Jobs") {
 			ready.Store(true)
 			cancel()

@@ -12,14 +12,9 @@ falló. Para más, usa jq.
 
 Paneles
 
-Testpilot no tiene un panel, pero los registros funcionan con las
-herramientas que ya usas. DuckDB puede consultarlos tal como están.
-
-    duckdb -c "select pool, result, count(*) as runs, round(avg(job_ms) / 1000) as seconds from 'logs/*/runs.jsonl' group by all"
-
-Un recolector de registros, como Vector o Grafana Alloy, puede seguir
-los archivos en cada máquina y enviarlos a un solo lugar. Solo el
-usuario de Testpilot puede leerlos, así que ejecútalo con ese usuario.
+Testpilot no tiene un panel. Sus registros son líneas de JSON, que casi
+cualquier herramienta de registros puede leer. Ejecuta la tuya con el
+usuario de Testpilot, ya que nadie más puede ver los archivos.
 
 Los registros
 
@@ -38,4 +33,5 @@ La propia máquina informa de qué tarea ejecutó, así que toma el
 repositorio, el commit y demás como una pista. El resto viene de
 Testpilot y GitHub.
 
-Los registros más antiguos que LOG_RETENTION se eliminan.
+El registro de un runner se detiene a los 10 MB. Los registros más
+antiguos que LOG_RETENTION se eliminan.

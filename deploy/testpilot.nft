@@ -8,6 +8,16 @@
 define private4 = { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, 169.254.0.0/16 }
 define private6 = { fc00::/7, fe80::/10 }
 
+# Jobs in containers stay away from each other too.
+table bridge testpilot
+delete table bridge testpilot
+table bridge testpilot {
+  chain forward {
+    type filter hook forward priority filter; policy accept;
+    meta ibrname "tp0" drop
+  }
+}
+
 table inet testpilot
 delete table inet testpilot
 table inet testpilot {

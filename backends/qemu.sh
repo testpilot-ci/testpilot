@@ -50,7 +50,7 @@ if [ "${1:-}" = open ]; then
   boot "$work/disk" &
   qpid=$!
   guest_wait "$qpid"
-  guest -t || true
+  guest -t || [ $? != 255 ] # which is when ssh itself fails
   exit
 fi
 
@@ -96,8 +96,8 @@ if [ "${INSTANT:-off}" = on ]; then
   clone "$saved/disk" "$work/disk"
   boot "$work/disk" -incoming "exec:cat '$saved/memory'" &
   qpid=$!
-  ssh_opts=(-o ConnectTimeout=1 "${ssh_opts[@]}") # it answers within a second or so
-  guest_wait "$qpid" || { rm -f "$saved/like"; exit 1; }
+  # It answers within a second or so.
+  patience=1 guest_wait "$qpid" || { rm -f "$saved/like"; exit 1; }
   echo "$(date +%s.%N) $(head -c 32 /dev/urandom | base64)" | guest "$wake"
 else
   clone "$DISK" "$work/disk"

@@ -6,9 +6,10 @@ works once, except on GitLab. Give each host its own GitHub App key, so
 that you can cut off one machine without the others.
 
 Testpilot opens no ports. On Linux, deploy/testpilot.nft also keeps jobs
-off your local network. On a Mac, set TART_ARGS to --net-softnet. On
-Windows, give the machines a switch of their own and block it from the
-local network in Windows Firewall.
+off your local network and, in containers, away from each other. On a
+Mac, --net-softnet in TART_ARGS does both. On Windows, give the machines
+a switch of their own and block it from the local network in Windows
+Firewall.
 
 Use private repositories only. On a public one, anyone could run code on
 your machine by opening a pull request.

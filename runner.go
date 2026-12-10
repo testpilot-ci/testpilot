@@ -25,6 +25,10 @@ var (
 	errBoot    = errors.New("no runner connected within BOOT_TIMEOUT. The image may be broken, or older than Testpilot and in need of a rebuild")
 )
 
+// maxOutput is how much of a runner's output is kept, so that a job cannot
+// fill the disk with it.
+const maxOutput = 10 << 20
+
 // keepAlive keeps one slot filled with a runner until ctx is cancelled or the
 // pool drains. The pause after a failure doubles each time, up to ten
 // minutes, so that a broken image does not register runners all day.
@@ -79,10 +83,14 @@ func (p *pool) once(ctx context.Context, name string, n int) error {
 	r := newRun(cfg, name, n)
 	log := openRunLog(cfg.LogDir, r)
 	slog.Info("runner started", "runner", name)
+	size := 0
 	err = backend(ctx, cfg, name, reg.key, n, func(s string) {
 		r.line(s)
-		log.line(s)
 		p.set(n, r.slot())
+		if size += len(s); size < maxOutput {
+			log.line(s)
+			fmt.Printf("[%s] %s\n", name, s)
+		}
 	})
 	cause := context.Cause(ctx)
 	switch cause {
@@ -158,8 +166,8 @@ func after(d time.Duration) <-chan time.Time {
 	return time.After(d)
 }
 
-// backend runs the backend script, passing each line it prints to onLine and
-// echoing it to standard output. A timeout or shutdown stops everything the
+// backend runs the backend script, passing each line it prints to onLine. A
+// timeout or shutdown stops everything the
 // script started, not just the script.
 func backend(ctx context.Context, cfg config, name, key string, slot int, onLine func(string)) error {
 	ctx, cancel := context.WithTimeout(ctx, cfg.Timeout)
@@ -185,7 +193,6 @@ func backend(ctx context.Context, cfg config, name, key string, slot int, onLine
 		for sc.Scan() {
 			line := printable(sc.Text())
 			onLine(line)
-			fmt.Printf("[%s] %s\n", name, line)
 		}
 		io.Copy(io.Discard, pr)
 	}()

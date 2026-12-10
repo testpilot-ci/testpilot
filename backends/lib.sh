@@ -8,7 +8,7 @@ GUEST_CMD="${GUEST_CMD:-start-runner}"
 # Each guest is a fresh clone of our own image on a private address, so
 # there is no host key worth remembering.
 ssh_opts=(-i "$SSH_KEY" -o IdentitiesOnly=yes -o StrictHostKeyChecking=no
-  -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=5
+  -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=60
   -o ServerAliveInterval=30 -o BatchMode=yes)
 
 # cores prints a slot's own share of the cores, so that a job sees the right
@@ -50,14 +50,16 @@ qemu_machine() {
   machine+=("${cpu[@]}")
 }
 
-# guest runs a command in the guest at $host and $port, which the backend sets.
-guest() { ssh "${ssh_opts[@]}" -p "$port" "$GUEST_USER@$host" "$@"; }
+# guest runs a command in the guest at $host and $port, which the backend
+# sets. It has $patience seconds to connect, or a minute. The first value ssh
+# gets is the one it uses.
+guest() { ssh ${patience:+-o ConnectTimeout="$patience"} "${ssh_opts[@]}" -p "$port" "$GUEST_USER@$host" "$@"; }
 
 # guest_wait waits for the guest's sshd, as long as the process $1 lives. If
 # that is gone, whatever answered is some other machine. Testpilot stops a
 # guest that takes longer than BOOT_TIMEOUT.
 guest_wait() {
-  local up=
+  local up= patience=${patience:-5}
   while [ -z "$up" ]; do
     if guest exit 0 </dev/null 2>/dev/null; then up=yes; else sleep 0.2; fi
     kill -0 "$1" 2>/dev/null || { echo "the VM exited while booting" >&2; return 1; }

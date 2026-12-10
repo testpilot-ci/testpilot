@@ -29,7 +29,7 @@ done
 port=22
 guest_wait "$pid"
 if [ "${1:-}" = open ]; then
-  guest -t || true
+  guest -t || [ $? != 255 ] # which is when ssh itself fails
   exit
 fi
 

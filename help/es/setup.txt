@@ -50,7 +50,9 @@ Mac
 
 Ejecuta esto en la carpeta que descargaste.
 
-    brew install openai/tools/tart qemu
+    brew install openai/tools/tart openai/tools/softnet qemu
+    sudo chown root "$(realpath "$(which softnet)")"
+    sudo chmod u+s "$(realpath "$(which softnet)")"
     sudo install -m 755 testpilot /usr/local/bin/
     sudo mkdir -p /usr/local/opt/testpilot /usr/local/etc/testpilot/pools /usr/local/var/testpilot
     sudo chown -R "$USER" /usr/local/opt/testpilot /usr/local/etc/testpilot /usr/local/var/testpilot

@@ -126,6 +126,25 @@ func TestOnce(t *testing.T) {
 	}
 }
 
+func TestOutputLimit(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("PowerShell takes too long to print this much")
+	}
+	gh := newGitHub(t, &fakeGitHub{})
+	cfg := testConfig(writeScript(t, `echo "Running job: test"; yes "$(printf %01000d 0)" | head -n 12000; echo "Job test completed with result: Failed"`, ""))
+	cfg.LogDir = t.TempDir()
+	if err := newPool(cfg, gh).once(t.Context(), "loud", 0); err != nil {
+		t.Fatal(err)
+	}
+	runs, _ := recentRuns(cfg.LogDir, 1)
+	if len(runs) != 1 || runs[0].Result != "Failed" {
+		t.Fatalf("the runs are %+v", runs)
+	}
+	if fi, err := os.Stat(filepath.Join(cfg.LogDir, runs[0].Log)); err != nil || fi.Size() < maxOutput || fi.Size() > maxOutput*11/10 {
+		t.Errorf("the log has %d bytes, %v", fi.Size(), err)
+	}
+}
+
 func TestNoJobIsAFailure(t *testing.T) {
 	gh := newGitHub(t, &fakeGitHub{})
 	if err := newPool(testConfig(writeScript(t, "exit 0", "exit 0")), gh).once(t.Context(), "idle", 0); err != errNoJob {

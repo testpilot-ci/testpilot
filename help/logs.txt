@@ -12,14 +12,9 @@ failed. For more, use jq.
 
 Dashboards
 
-Testpilot has no dashboard, but the records work with the tools you
-have. DuckDB can query them as they are.
-
-    duckdb -c "select pool, result, count(*) as runs, round(avg(job_ms) / 1000) as seconds from 'logs/*/runs.jsonl' group by all"
-
-A log collector, such as Vector or Grafana Alloy, can follow the files
-on every machine and send them to one place. Only Testpilot's user can
-read them, so run it as that user.
+Testpilot has no dashboard. Its records are lines of JSON, which most
+log tools can read. Run yours as Testpilot's user, as no one else can
+see the files.
 
 The records
 
@@ -38,4 +33,5 @@ The machine itself reports which job it ran, so treat the repository,
 the commit and the like as a hint. The rest comes from Testpilot and
 GitHub.
 
-Logs older than LOG_RETENTION are deleted.
+A runner's log stops at 10 MB. Logs older than LOG_RETENTION are
+deleted.

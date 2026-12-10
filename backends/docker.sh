@@ -10,7 +10,7 @@ kept=testpilot/kept:$TESTPILOT_NAME
 
 # Each slot has cores of its own, or shares them all if there are too few.
 cpus=${CPUS:-2}
-args=(--network "${NETWORK:-testpilot}" --init --cpus "$cpus" --memory "${MEMORY:-4g}" --pids-limit 8192)
+args=(--network "${NETWORK:-testpilot}" --init --cpus "$cpus" --memory "${MEMORY:-4g}" --pids-limit 8192 --log-driver none)
 mine=$(cores "$cpus") && args+=(--cpuset-cpus "$mine")
 [ -z "${SHARE:-}" ] || args+=(-v "$SHARE:/share")
 
