@@ -19,7 +19,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"syscall"
 	"text/tabwriter"
@@ -50,6 +49,10 @@ func main() {
 		err = showConfig(args)
 	case "runs":
 		err = showRuns(args)
+	case "status":
+		err = showStatus(args)
+	case "drain":
+		err = drainPool(args)
 	case "help", "-h", "--help":
 		err = help(args)
 	case "version", "--version":
@@ -89,12 +92,8 @@ func runPool(files []string) error {
 	defer stop()
 	slog.Info("starting", "pool", cfg.Pool, "size", cfg.Size, "labels", cfg.Labels, "run", cfg.Run, "logs", cfg.LogDir)
 
-	var wg sync.WaitGroup
-	wg.Go(func() { pruneLoop(ctx, cfg.LogDir, cfg.Retention) })
-	for slot := range cfg.Size {
-		wg.Go(func() { keepAlive(ctx, cfg, svc, slot) })
-	}
-	wg.Wait()
+	go pruneLoop(ctx, cfg.LogDir, cfg.Retention)
+	newPool(cfg, svc).run(ctx)
 	slog.Info("stopped")
 	return nil
 }
@@ -132,7 +131,7 @@ func check(args []string) error {
 // pool.
 func bootOne(cfg config, svc service) error {
 	fmt.Println("\nBooting one machine to see its runner connect. This can take a few minutes.")
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), cmp.Or(cfg.Boot, cfg.Timeout))
 	defer cancel()
 	name := fmt.Sprintf("%s-%s-%d-check", cfg.Host, cfg.Pool, cfg.Size)
 	reg, err := svc.Start(ctx, name, []string{"self-hosted", "testpilot-check"})
@@ -195,7 +194,7 @@ func showRuns(args []string) error {
 	if err != nil {
 		return err
 	}
-	dir := cmp.Or(vars["LOG_DIR"], "logs")
+	dir := logDir(vars)
 	runs, err := recentRuns(dir, n)
 	if err != nil || len(runs) == 0 {
 		fmt.Printf("No runs are recorded in %s yet.\n", dir)

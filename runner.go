@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -11,18 +12,24 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync/atomic"
 	"time"
 )
 
-// keepAlive keeps one slot filled with a runner until ctx is cancelled. The
-// pause after a failure doubles each time, up to ten minutes, so that a
-// broken image does not register runners all day.
-func keepAlive(ctx context.Context, cfg config, svc service, slot int) {
-	failures := 0
-	for ctx.Err() == nil {
-		name := fmt.Sprintf("%s-%s-%d-%s", cfg.Host, cfg.Pool, slot, strings.ToLower(rand.Text()[:6]))
-		err := once(ctx, cfg, svc, name, slot)
+// Why a runner was stopped before it took a job.
+var (
+	errExpired = errors.New("expired")
+	errDrained = errors.New("drained")
+	errBoot    = errors.New("no runner connected within BOOT_TIMEOUT. The image may be broken, or older than Testpilot and in need of a rebuild")
+)
+
+// keepAlive keeps one slot filled with a runner until ctx is cancelled or the
+// pool drains. The pause after a failure doubles each time, up to ten
+// minutes, so that a broken image does not register runners all day.
+func (p *pool) keepAlive(ctx context.Context, n int) {
+	cfg, failures := p.cfg, 0
+	for ctx.Err() == nil && p.draining.Err() == nil {
+		name := fmt.Sprintf("%s-%s-%d-%s", cfg.Host, cfg.Pool, n, strings.ToLower(rand.Text()[:6]))
+		err := p.once(ctx, name, n)
 		if err == nil || ctx.Err() != nil {
 			failures = 0
 			continue
@@ -31,17 +38,22 @@ func keepAlive(ctx context.Context, cfg config, svc service, slot int) {
 		pause := min(cfg.Retry<<min(failures-1, 10), max(cfg.Retry, 10*time.Minute))
 		slog.Error("runner failed", "runner", name, "err", err, "retry_in", pause)
 		if failures == 5 {
-			slog.Error("five runners in a row have failed. Check the backend and its image with testpilot check --boot.", "pool", cfg.Pool, "slot", slot)
+			slog.Error("five runners in a row have failed. Check the backend and its image with testpilot check --boot.", "pool", cfg.Pool, "slot", n)
 		}
+		p.set(n, slot{State: "failed", Since: time.Now(), Runner: name})
 		select {
 		case <-ctx.Done():
+		case <-p.draining.Done():
 		case <-time.After(pause):
 		}
 	}
+	p.set(n, slot{State: "stopped", Since: time.Now()})
 }
 
 // once registers a runner, runs the backend for it, and cleans up after it.
-func once(ctx context.Context, cfg config, svc service, name string, slot int) error {
+func (p *pool) once(ctx context.Context, name string, n int) error {
+	cfg, svc := p.cfg, p.svc
+	p.set(n, slot{State: "starting", Since: time.Now(), Runner: name})
 	reg, err := svc.Start(ctx, name, cfg.Labels)
 	if err != nil {
 		return err
@@ -56,32 +68,28 @@ func once(ctx context.Context, cfg config, svc service, name string, slot int) e
 		}
 	}()
 
-	// A runner that has waited longer than RUNNER_TTL is replaced. A service
-	// refuses to stop a runner that is running a job, so asking it first
-	// means a busy runner is never cut short.
-	parent := ctx
-	ctx, stop := context.WithCancel(ctx)
-	defer stop()
-	var expired atomic.Bool
-	if cfg.TTL > 0 {
-		t := time.AfterFunc(cfg.TTL, func() {
-			if svc.Stop(ctx, reg) == nil {
-				expired.Store(true)
-				stop()
-			}
-		})
-		defer t.Stop()
-	}
+	ctx, stop := context.WithCancelCause(ctx)
+	defer stop(nil)
+	go p.retire(ctx, stop, reg, n)
 
-	r := newRun(cfg, name, slot)
+	r := newRun(cfg, name, n)
 	log := openRunLog(cfg.LogDir, r)
 	slog.Info("runner started", "runner", name)
-	err = backend(ctx, cfg, name, reg.key, slot, func(s string) { r.line(s); log.line(s) })
-	stopped := parent.Err() != nil && !expired.Load()
-	if expired.Load() || stopped {
+	err = backend(ctx, cfg, name, reg.key, n, func(s string) {
+		r.line(s)
+		log.line(s)
+		p.set(n, r.slot())
+	})
+	cause := context.Cause(ctx)
+	switch cause {
+	case nil:
+	case errBoot:
+		err = errBoot
+	default:
 		err = nil
 	}
-	rec := r.finish(err, expired.Load())
+	rec := r.finish(err, cause == errExpired)
+	stopped := cause != nil && err == nil && !rec.Expired
 	if stopped && rec.Result == "" {
 		rec.Result = "stopped"
 	}
@@ -97,6 +105,48 @@ func once(ctx context.Context, cfg config, svc service, name string, slot int) e
 	slog.Info("runner finished", "runner", name, "result", rec.Result, "repository", rec.Repository,
 		"job_ms", rec.JobMS, "total_ms", rec.TotalMS, "expired", rec.Expired, "err", rec.Error)
 	return err
+}
+
+// retire stops a runner without a job once it has idled longer than
+// RUNNER_TTL, taken longer than BOOT_TIMEOUT to connect, or its pool drains.
+// A service refuses to stop a runner that has just taken a job, so asking it
+// first means a job is never cut short.
+func (p *pool) retire(ctx context.Context, stop context.CancelCauseFunc, reg runner, n int) {
+	state := func() string { return p.get()[n].State }
+	var cause error
+	expire, boot := after(p.cfg.TTL), after(p.cfg.Boot)
+	for cause == nil {
+		select {
+		case <-ctx.Done():
+			return
+		case <-p.draining.Done():
+			cause = errDrained
+		case <-expire:
+			cause = errExpired
+		case <-boot:
+			if state() == "starting" {
+				cause = errBoot
+			}
+		}
+	}
+	for ctx.Err() == nil && state() != "busy" {
+		if p.svc.Stop(ctx, reg) == nil {
+			stop(cause)
+			return
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(10 * time.Second):
+		}
+	}
+}
+
+// after is time.After, except that zero means never.
+func after(d time.Duration) <-chan time.Time {
+	if d == 0 {
+		return nil
+	}
+	return time.After(d)
 }
 
 // backend runs the backend script, passing each line it prints to onLine and

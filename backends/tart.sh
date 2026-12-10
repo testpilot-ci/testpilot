@@ -17,9 +17,8 @@ tart run --no-graphics ${TART_ARGS:-} "$vm" >/dev/null &
 pid=$!
 
 # Stop early if the machine does not start, rather than wait for its address.
-for _ in $(seq 90); do
+until ip=$(tart ip "$vm" 2>/dev/null); do
   kill -0 "$pid" 2>/dev/null || { echo "the VM exited while booting" >&2; exit 1; }
-  ip=$(tart ip "$vm" 2>/dev/null) && break
   sleep 2
 done
-guest_run "${ip:?the VM has no address}" 22 "$pid"
+guest_run "$ip" 22 "$pid"

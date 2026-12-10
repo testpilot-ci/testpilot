@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 )
 
 const stamp = "2006-01-02T15:04:05.000Z07:00"
@@ -81,7 +82,14 @@ func (r *run) line(s string) {
 	now := time.Now()
 	if _, kv, ok := strings.Cut(s, "::testpilot:: "); ok {
 		key, val, _ := strings.Cut(kv, "=")
-		val = strings.TrimSpace(val)
+		// It comes from the job, so nothing in it may reach a terminal as a
+		// command.
+		val = strings.TrimSpace(strings.Map(func(c rune) rune {
+			if unicode.IsPrint(c) {
+				return c
+			}
+			return -1
+		}, val))
 		val = val[:min(len(val), 256)]
 		// The hook runs before the job's first step, so the first value is
 		// the one to trust.
@@ -100,6 +108,19 @@ func (r *run) line(s string) {
 		_, result, _ := strings.Cut(s, "completed with result:")
 		r.Result = strings.TrimSpace(result)
 	}
+}
+
+// slot is what the runner is doing now.
+func (r *run) slot() slot {
+	s := slot{Runner: r.Runner, State: "starting", Since: r.start}
+	if !r.ready.IsZero() {
+		s.State, s.Since = "idle", r.ready
+	}
+	if !r.job.IsZero() {
+		s.State, s.Since = "busy", r.job
+		s.Job = strings.TrimSpace(r.Repository + " " + r.record.Job)
+	}
+	return s
 }
 
 func (r *run) jobField(key string) *string {

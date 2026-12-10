@@ -5,6 +5,8 @@ fresh container or virtual machine, which is deleted when the job ends.
     testpilot check file...          check its settings and connection
     testpilot check --boot file...   also boot one machine
     testpilot config [file...]       show every setting
+    testpilot status [file...]       show what each runner is doing
+    testpilot drain file...          finish the running jobs, then stop
     testpilot runs [n] [file...]     show the last n runs, or 20
     testpilot help topic             read about a topic
 

@@ -25,6 +25,7 @@ Pon tus datos en host.env.
     GITHUB_INSTALLATION_ID=12345678
     GITHUB_APP_KEY=/etc/testpilot/app.pem
     GITHUB_RUNNER_GROUP_ID=3
+    LOG_DIR=/var/lib/testpilot/logs
 
 Linux
 
@@ -85,3 +86,15 @@ Después, comprueba que una máquina arranca y se conecta.
 Con el grupo en marcha, envíale una tarea.
 
     runs-on: [self-hosted, linux, x64]
+
+Actualizar
+
+Instala los archivos nuevos y vacía cada grupo. Termina las tareas que
+tiene y arranca de nuevo con la nueva versión.
+
+    sudo install -m 755 testpilot /usr/local/bin/
+    sudo install -m 755 backends/* /opt/testpilot/backends/
+    sudo install -m 755 services/* /opt/testpilot/services/
+    sudo testpilot drain /etc/testpilot/host.env /etc/testpilot/pools/linux.env
+
+Rehaz tus imágenes si lo piden las notas de la versión.

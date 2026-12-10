@@ -12,7 +12,16 @@ system, change RUN and its image, then restart it.
 Sharing a host
 
 Give each qemu.sh pool its own BASE_PORT, and each docker.sh pool its
-own FIRST_CPU. Apple allows two macOS machines at a time on one Mac.
+own FIRST_CPU. On Linux, setting FIRST_CPU in a qemu.sh pool gives its
+machines cores of their own too. Apple allows two macOS machines at a
+time on one Mac.
+
+Arm machines
+
+With qemu.sh, a host can run machines of another kind, though slowly.
+Build the image with ARCH, and set the same ARCH in the pool.
+
+    ARCH=arm64 images/build-qemu.sh vm_key arm64.qcow2
 
 Other systems
 
@@ -28,7 +37,8 @@ along with your settings.
     TESTPILOT_KEY    the one-time key its runner needs
     TESTPILOT_SLOT   its place in the pool, counting from 0
 
-The runner is done when the program exits. If it outlasts JOB_TIMEOUT,
+The runner is done when the program exits. It has BOOT_TIMEOUT to print
+Listening for Jobs, as GitHub's runner does. If it outlasts JOB_TIMEOUT,
 it is asked to stop and has two minutes to clean up. On Windows it is
 killed at once.
 
