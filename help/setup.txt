@@ -1,23 +1,24 @@
-Testpilot needs a GitHub App to register runners, a host to run on, and
-at least one pool. To use Forgejo or a service of your own instead of
-GitHub, see testpilot help services.
+You need a GitHub App, a machine and one pool. For Forgejo or your own
+git service, start with testpilot help services.
 
 The GitHub App
 
-    1. Create an App under your organization's developer settings. Turn
-       the webhook off. Give it the organization permission Self-hosted
-       runners, read and write. For a personal account, where the target
-       is owner/repo, give it the repository permission Administration,
-       read and write, instead. Add the repository permission Actions,
-       read, to record how long jobs wait for a runner.
-    2. Note the App ID and generate a private key. Make one key per host,
-       so that a lost host can be cut off without touching the others.
-    3. Install the App on the organization. The installation ID is the
-       number at the end of the installation's settings address.
-    4. Create a runner group that only your private repositories may use.
-       Leave public repositories off. The group's ID is in its address.
+    1. Create an App in your organization's developer settings, with the
+       webhook off.
+    2. Give it the organization permission Self-hosted runners, read and
+       write. Add the repository permission Actions, read, to see how
+       long jobs wait.
+    3. Generate a private key for each machine.
+    4. Install the App on your organization. The installation ID is at
+       the end of that page's address.
+    5. Create a runner group for private repositories only. Its ID is in
+       that page's address.
 
-These go in host.env, which every pool on a host shares.
+On a personal account, GITHUB_TARGET is owner/repo, and the App needs
+the repository permission Administration, read and write, in place of
+Self-hosted runners.
+
+Put your details in host.env.
 
     GITHUB_TARGET=my-org
     GITHUB_APP_ID=123456
@@ -25,9 +26,10 @@ These go in host.env, which every pool on a host shares.
     GITHUB_APP_KEY=/etc/testpilot/app.pem
     GITHUB_RUNNER_GROUP_ID=3
 
-A Linux host
+Linux
 
-    go build -o testpilot .
+Run these in the folder you downloaded.
+
     sudo useradd --system --create-home --home-dir /var/lib/testpilot testpilot
     sudo usermod -aG docker,kvm testpilot
     sudo install -m 755 testpilot /usr/local/bin/
@@ -36,14 +38,16 @@ A Linux host
     sudo cp deploy/testpilot@.service /etc/systemd/system/
     sudo nft -f deploy/testpilot.nft
 
-Put host.env and the key in /etc/testpilot, owned by testpilot and
-readable by nobody else. Put one file per pool in /etc/testpilot/pools,
-starting from the examples in deploy/pools. Then start a pool.
+Put host.env and the key in /etc/testpilot, where only the testpilot
+user can read them. Copy a pool from deploy/pools into
+/etc/testpilot/pools. Then start it.
 
     sudo systemctl enable --now testpilot@linux
     journalctl -fu testpilot@linux
 
-A Mac
+Mac
+
+Run these in the folder you downloaded.
 
     brew install openai/tools/tart qemu
     sudo install -m 755 testpilot /usr/local/bin/
@@ -51,34 +55,32 @@ A Mac
     sudo chown -R "$USER" /usr/local/opt/testpilot /usr/local/etc/testpilot /usr/local/var/testpilot
     cp -r backends services /usr/local/opt/testpilot/
     cp deploy/testpilot.plist ~/Library/LaunchAgents/testpilot.macos.plist
+
+Put host.env and the key in /usr/local/etc/testpilot, and a pool in its
+pools folder. Then start it, and keep the Mac awake.
+
     launchctl load -w ~/Library/LaunchAgents/testpilot.macos.plist
+    sudo pmset -c sleep 0 disablesleep 1
 
-The same files go in /usr/local/etc/testpilot. Keep the Mac on power and
-stop it from sleeping with sudo pmset -c sleep 0 disablesleep 1.
+Runners stop when you log out, so turn on automatic login in System
+Settings.
 
-A launch agent runs only while its user is logged in, and tart needs that
-session for its virtual machines, so a logout or a reboot stops the pool.
-On a Mac kept for runners, turn on automatic login under Users & Groups
-in System Settings.
+Windows
 
-A Windows PC
-
-Turn on Hyper-V, then put testpilot.exe and the backends folder in
-C:\testpilot, with host.env and a pools folder beside them. Start each
-pool at boot with Task Scheduler.
+Turn on Hyper-V. Put testpilot.exe, the backends folder, host.env and a
+pools folder in C:\testpilot. Then start the pool whenever the PC does.
 
     schtasks /create /tn testpilot-windows-hyperv /sc onstart /ru SYSTEM /tr "C:\testpilot\testpilot.exe run C:\testpilot\host.env C:\testpilot\pools\windows-hyperv.env"
 
-The Linux build also runs inside WSL2 on Windows 11, where docker.sh and
-qemu.sh work as they do on a Linux host.
+The Linux version also runs in WSL2 on Windows 11.
 
-Before starting a pool, boot one machine with it. This catches a bad
-image, a missing tool or a wrong GUEST_CMD before any job does.
+Your first job
+
+Make an image for the pool, as testpilot help images explains. Then
+check that a machine boots and connects.
 
     testpilot check --boot host.env pools/linux.env
 
-Once a pool is running, its runners appear under the organization's
-Actions settings, and workflows reach them by label. See testpilot help
-labels.
+Once the pool is running, send it a job.
 
     runs-on: [self-hosted, linux, x64]

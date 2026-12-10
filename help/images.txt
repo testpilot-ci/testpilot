@@ -1,66 +1,67 @@
-Linux containers are built from images/linux/Dockerfile.
+An image is what every job starts from. Jobs get a copy of it, so it
+never changes.
+
+Linux containers
 
     docker build -t testpilot/runner-linux -f images/linux/Dockerfile images
     docker network create -o com.docker.network.bridge.name=tp0 testpilot
 
-A virtual machine image is a disk with sshd running, a user who accepts
-the Testpilot SSH key, the GitHub runner, and the start-runner script from
-images/guest. Every job boots a copy-on-write clone of the disk, so the
-image itself never changes.
+Linux machines
 
-Two scripts build one from nothing. Give them the SSH key, which they make
-if it does not exist yet, and a name for the image. The last argument is a
-script of your own that installs whatever your jobs need, and may be left
-out. Run one again to rebuild an image, even while its pool is running.
+Run this on a Linux host, then set DISK to the file it makes.
 
-Linux with QEMU, on a Linux host
+    images/build-qemu.sh vm_key ubuntu.qcow2
 
-    images/build-qemu.sh vm_key ubuntu.qcow2 my-tools.sh
+macOS machines
 
-macOS with tart, on a Mac
+Run this on a Mac, then set IMAGE to the name.
 
-    images/build-tart.sh vm_key testpilot-macos my-tools.sh
+    images/build-tart.sh vm_key testpilot-macos
 
-Other Linux systems
+Both make the key if you have none. To install what your jobs need, add
+a script of your own to the end of the command. Run it again at any time
+to rebuild.
 
-    Install the system on a qcow2 disk, with a user named runner who has
-    passwordless sudo. Copy images/guest into it and run setup-unix.sh
-    with the public key. Shut it down and point DISK at the file.
+Windows machines
 
-Hyper-V
+    1. Install Windows on a qcow2 disk, with the virtio drivers attached.
+    2. Copy images/guest into it. In PowerShell as administrator, run
+       setup-windows.ps1 with your public key after -PublicKey.
+    3. Install what your jobs need, and shut it down.
+    4. Set DISK to the file.
 
-    Hyper-V uses the same guests as QEMU, saved as a .vhdx disk. Linux
-    guests need the Hyper-V integration services, so that the host can see
-    their address. Point DISK at the file.
-
-Windows with QEMU
-
-    Install Windows on a qcow2 disk, with the virtio drivers attached so
-    the installer can see the disk. Copy images/guest into Windows and run
-    setup-windows.ps1 from an elevated PowerShell, giving the public key
-    with -PublicKey. Install whatever your jobs need, shut it down, and
-    point DISK at the file. Windows on ARM on a Mac is done the same way.
-    If no script has made the key yet, make it once per host.
+If you have no key yet, make one.
 
     ssh-keygen -t ed25519 -N '' -f vm_key
 
+Other Linux systems
+
+    1. Install the system on a qcow2 disk, with a user named runner who
+       has sudo without a password.
+    2. Copy images/guest into it, and run setup-unix.sh with your public
+       key.
+    3. Shut it down, and set DISK to the file.
+
+Hyper-V
+
+Hyper-V takes the same disks, saved as .vhdx. Linux also needs the
+Hyper-V integration services.
+
 Apple devices
 
-The macOS image that build-tart.sh makes comes with Xcode and its
-simulators, so a job on it only has to name a device.
+The macOS image comes with simulators for iPhone, iPad, Apple Watch,
+Apple TV and Vision Pro. Name one in your job.
 
     - run: xcodebuild test -scheme App -destination 'platform=iOS Simulator,name=iPhone 17'
 
-The simulators cover the iPhone, iPad, Apple Watch, Apple TV and Vision
-Pro. This lists them by name.
+This lists them all.
 
     xcrun simctl list devices available
 
 Android
 
-Android runs as an emulator inside a Linux virtual machine, so it needs a
-Linux host with nested virtualization turned on. Save this as android.sh
-and give it to build-qemu.sh.
+Android needs a Linux host with nested virtualization. Save this as
+android.sh.
 
     #!/bin/bash
     set -e
@@ -78,21 +79,22 @@ and give it to build-qemu.sh.
     done
     echo no | latest/bin/avdmanager create avd -n phone -k "$system"
 
-For a TV, watch or car, change the system to another from sdkmanager --list.
-Build it, and point DISK at the new file in a pool that uses qemu.sh.
+Build the image, and use it in a qemu.sh pool.
 
     images/build-qemu.sh vm_key android.qcow2 android.sh
 
-A job starts the phone and waits for it before testing.
+Start the phone in your job before testing.
 
     - run: |
         ~/android/emulator/emulator -avd phone -no-window -no-audio -no-snapshot &
         until [ "$(~/android/platform-tools/adb shell getprop sys.boot_completed)" = 1 ]; do sleep 2; done
 
+For a TV, watch or car, pick another system from sdkmanager --list.
+
 Faster jobs
 
-A fresh machine starts cold, so put the tools and libraries a project needs
-in its image. Here is a Dockerfile for a Rust project.
+Put your project's tools and libraries in its image. Here is one for
+Rust.
 
     FROM testpilot/runner-linux
     ENV PATH=/home/runner/.cargo/bin:$PATH CARGO_TARGET_DIR=/home/runner/target
@@ -102,14 +104,11 @@ in its image. Here is a Dockerfile for a Rust project.
     RUN cd /home/runner/project && cargo test --locked --no-run
     RUN rm -rf /home/runner/project
 
-The steps from COPY on run again when the project changes, and Docker keeps
-the earlier ones from last time. Use the same cargo command as your jobs,
-so that they find the libraries already compiled. Set IMAGE in the pool
-file to the new name, and let cron rebuild it every night and delete the
-old one.
+Use the same cargo command as your jobs, so that they find everything
+already built. Then set IMAGE to the new name, and let cron rebuild it
+every night.
 
     0 4 * * * cd ~/project && git pull -q --ff-only && docker build -q -t project-runner -f ci/Dockerfile . && docker image prune -f
 
-Build only from your main branch, since a pull request could put anything
-in the image. A runner that is already waiting keeps the old image until it
-has taken its job.
+Build only from your main branch, because what is in the image reaches
+every job.

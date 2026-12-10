@@ -1,81 +1,75 @@
-A service is where jobs come from. GitHub is built in, and a script can
-stand in for any other. Two come with Testpilot.
+A service is where jobs come from. GitHub needs nothing here. For any
+other, set SERVICE to one of these scripts.
 
     forgejo.sh   Forgejo 15 or later, such as Codeberg
-    http.sh      anything that answers three web requests
+    http.sh      any service with a small web API
 
-The setting SERVICE chooses one. Settings that start with SERVICE_ are for
-the service alone, and Testpilot never passes them to a backend or a job.
+Settings that start with SERVICE_ are kept from your jobs.
 
 Forgejo
 
-Make an access token in Forgejo under Settings, Applications. Then put
-this in host.env in place of the GitHub settings.
+Create an access token in Forgejo. Then put this in host.env, in place
+of the GitHub settings.
 
     SERVICE=/opt/testpilot/services/forgejo.sh
     SERVICE_URL=https://codeberg.org
     SERVICE_TOKEN=the access token
     SERVICE_SCOPE=orgs/my-org
 
-SERVICE_SCOPE is orgs/NAME, repos/OWNER/REPO, user, or admin for the whole
-server. The host needs curl and jq. The image needs Forgejo's runner,
-which this command adds.
+SERVICE_SCOPE can be orgs/NAME, repos/OWNER/REPO, user, or admin for the
+whole server. The host needs curl and jq.
+
+Build an image with Forgejo's runner.
 
     images/build-qemu.sh /etc/testpilot/vm_key /var/lib/testpilot/images/forgejo.qcow2 images/guest/setup-forgejo.sh
 
-The pool file then names that image, and the program that starts the
-runner.
+Then use it in a pool.
 
     RUN=/opt/testpilot/backends/qemu.sh
     DISK=/var/lib/testpilot/images/forgejo.qcow2
+    SSH_KEY=/etc/testpilot/vm_key
     GUEST_CMD=start-forgejo
 
-Jobs run right on the machine, which is thrown away afterwards, so a
-workflow that asks for a container does not get one. Forgejo's runner does
-not say whether a job passed, so the run log leaves the result blank.
+Jobs run right on the machine, without containers. Forgejo's runner does
+not say whether a job passed, so the logs leave that blank.
 
-The rules in deploy/testpilot.nft block the local network. If your Forgejo
-is on it, add a line like this above the rules that drop private4, in both
-the forward and output chains.
+If Forgejo is on your local network, the firewall rules block it. Allow
+it in deploy/testpilot.nft, with this line above the rules that drop
+private4 in the forward and output chains.
 
     ip daddr 192.168.1.5 tcp dport 443 accept
 
 Your own service
 
-http.sh sends these requests to SERVICE_URL, each with SERVICE_TOKEN as a
-bearer token.
+Your service answers three requests at SERVICE_URL. Each one carries
+SERVICE_TOKEN as a bearer token.
 
-    GET     /runners        answer with any success, for testpilot check
-    POST    /runners        make a runner good for one job. The form fields
-                            are name and labels, with commas between them.
-                            Answer with one line of text, the key.
-    DELETE  /runners/NAME   remove that runner. Answer 404 if it is gone,
-                            or 409 if it is running a job.
+    GET /runners           answer with any success
+    POST /runners          create a runner from the form fields name and
+                           labels, and answer with its key on one line
+    DELETE /runners/NAME   remove the runner, or answer 404 if it is gone
+                           and 409 if it is busy
 
-The machine gets the key in TESTPILOT_KEY or on standard input, and uses
-it to fetch and run one job. What the key says is between the service and
-the image. The service must refuse a key that has already been used, since
-the job can read it.
+The machine uses the key to fetch one job. Make each key work only once,
+because the job can read it.
 
-GitHub's runner prints these lines, and the run log looks for them. A
-runner of your own can print them too. testpilot check --boot waits for
-the first.
+Your image needs a runner that understands the key. Have it print these
+lines, so that Testpilot can follow along.
 
     Listening for Jobs
     Running job: test
     Job test completed with result: Succeeded
 
-A script of your own
+Your own script
 
-To speak to a service some other way, write a program and set SERVICE to
-its path. Testpilot runs it with one of these words.
+To connect some other way, set SERVICE to a program of your own.
+Testpilot runs it with one of these words.
 
-    start   register a runner good for one job, and print its key on one
-            line. TESTPILOT_NAME and TESTPILOT_LABELS describe it.
-    stop    remove the runner in TESTPILOT_NAME, whose key is in
-            TESTPILOT_KEY. Fail if it is running a job, so that the job
-            is left alone. Succeed if the runner is already gone.
-    check   prove that the service can be reached, and print what was found
+    start   create a runner named TESTPILOT_NAME with the labels in
+            TESTPILOT_LABELS, and print its key on one line
+    stop    remove the runner with TESTPILOT_NAME and TESTPILOT_KEY, but
+            fail if it is busy
+    check   test the connection and print what it found
 
-It has a minute to finish, and should exit with an error if it fails. What
-it prints to standard error goes in Testpilot's own log.
+It has a minute, and should exit with an error if something goes wrong.
+Stopping a runner that is already gone is not an error.
