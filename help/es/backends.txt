@@ -16,6 +16,25 @@ docker.sh su propio FIRST_CPU. En Linux, FIRST_CPU en un grupo de
 qemu.sh también da núcleos propios a sus máquinas. Apple permite dos
 máquinas macOS a la vez en un Mac.
 
+Compartir archivos
+
+Las tareas pueden dejarse archivos unas a otras en una carpeta de la
+máquina anfitriona. Crea una, y dásela a un grupo.
+
+    sudo install -d -m 1777 /srv/share
+
+    SHARE=/srv/share
+
+Las tareas de Linux la encuentran en /share, y las de macOS en
+/Volumes/My Shared Files/share. También puede ser almacenamiento externo
+montado en la máquina, como una unidad de red o un almacén de objetos.
+
+Cualquier tarea del grupo puede cambiar estos archivos, así que comparte
+solo entre tareas de confianza. Usa carpetas distintas para Docker y
+para máquinas virtuales. Haz que cron borre los antiguos.
+
+    0 4 * * * find /srv/share -mindepth 1 -mtime +7 -delete
+
 Máquinas Arm
 
 Con qemu.sh, una máquina puede ejecutar otras de distinto tipo, aunque

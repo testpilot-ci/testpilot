@@ -6,6 +6,15 @@ Contenedores Linux
     docker build -t testpilot/runner-linux -f images/linux/Dockerfile images
     docker network create -o com.docker.network.bridge.name=tp0 testpilot
 
+Más herramientas
+
+    docker build -t testpilot/runner-tools -f images/linux/tools.Dockerfile images
+
+Esto añade herramientas que esperan las tareas escritas para los runners
+de GitHub, como Maven, Node y un navegador. Créala después de la
+anterior, y pon su nombre en IMAGE. Para máquinas Linux, añade
+images/guest/setup-tools.sh al final del comando de abajo.
+
 Máquinas Linux
 
 Ejecuta esto en una máquina Linux, y pon en DISK el archivo que crea.
@@ -92,6 +101,16 @@ Inicia el teléfono en tu tarea antes de probar.
 
 Para una tele, un reloj o un coche, elige otro sistema de sdkmanager
 --list.
+
+Navegadores
+
+Las herramientas adicionales incluyen Chrome en máquinas x64. Cada tarea
+recibe uno nuevo, con el nombre chromium.
+
+    - run: chromium --headless --screenshot=page.png https://example.com
+
+Playwright y Puppeteer también pueden usarlo, en
+/usr/local/bin/chromium.
 
 Tareas más rápidas
 

@@ -16,6 +16,25 @@ own FIRST_CPU. On Linux, setting FIRST_CPU in a qemu.sh pool gives its
 machines cores of their own too. Apple allows two macOS machines at a
 time on one Mac.
 
+Sharing files
+
+Jobs can leave files for each other in a folder on the host. Make one,
+and give it to a pool.
+
+    sudo install -d -m 1777 /srv/share
+
+    SHARE=/srv/share
+
+Linux jobs find it at /share, and macOS jobs at /Volumes/My Shared
+Files/share. It can also be storage from elsewhere that is mounted on
+the host, such as a network drive or an object store.
+
+Any job in the pool can change these files, so share only between jobs
+you trust. Give Docker and virtual machine pools separate folders. Have
+cron clear out old files.
+
+    0 4 * * * find /srv/share -mindepth 1 -mtime +7 -delete
+
 Arm machines
 
 With qemu.sh, a host can run machines of another kind, though slowly.

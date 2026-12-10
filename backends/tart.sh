@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Runs one job in a throwaway macOS or Linux virtual machine on Apple silicon.
-# Settings are IMAGE, CPUS (4), MEMORY_MB (8192), TART_ARGS, and those in lib.sh.
+# Settings are IMAGE, CPUS (4), MEMORY_MB (8192), TART_ARGS, those in lib.sh,
+# and SHARE, a folder that jobs find at /Volumes/My Shared Files/share.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/lib.sh"
@@ -13,7 +14,7 @@ trap 'exit 143' TERM INT
 tart clone "$IMAGE" "$vm"
 tart set "$vm" --cpu "${CPUS:-4}" --memory "${MEMORY_MB:-8192}"
 # shellcheck disable=SC2086
-tart run --no-graphics ${TART_ARGS:-} "$vm" >/dev/null &
+tart run --no-graphics ${SHARE:+--dir="share:$SHARE"} ${TART_ARGS:-} "$vm" >/dev/null &
 pid=$!
 
 # Stop early if the machine does not start, rather than wait for its address.
