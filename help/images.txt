@@ -6,6 +6,15 @@ Linux containers
     docker build -t testpilot/runner-linux -f images/linux/Dockerfile images
     docker network create -o com.docker.network.bridge.name=tp0 testpilot
 
+More tools
+
+    docker build -t testpilot/runner-tools -f images/linux/tools.Dockerfile images
+
+This adds tools that jobs written for GitHub's runners expect, such as
+Maven, Node and a browser. Build it after the one above, and set IMAGE
+to its name. For Linux machines, add images/guest/setup-tools.sh to the
+end of the command below.
+
 Linux machines
 
 Run this on a Linux host, then set DISK to the file it makes.
@@ -90,6 +99,15 @@ Start the phone in your job before testing.
         until [ "$(~/android/platform-tools/adb shell getprop sys.boot_completed)" = 1 ]; do sleep 2; done
 
 For a TV, watch or car, pick another system from sdkmanager --list.
+
+Browsers
+
+The extra tools come with Chrome on x64 machines. Each job gets a fresh
+one, under the name chromium.
+
+    - run: chromium --headless --screenshot=page.png https://example.com
+
+Playwright and Puppeteer can use it too, at /usr/local/bin/chromium.
 
 Faster jobs
 
