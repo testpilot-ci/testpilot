@@ -40,5 +40,18 @@ La propia máquina informa de qué tarea ejecutó, así que toma el
 repositorio, el commit y demás como una pista. El resto viene de
 Testpilot y GitHub.
 
-El registro de un runner se detiene a los 10 MB. Los registros más
-antiguos que LOG_RETENTION se eliminan.
+Controlar los registros
+
+El registro de un runner puede llegar a LOG_SIZE. Todos juntos pueden
+ocupar LOG_TOTAL, y después se eliminan los más antiguos. También se
+eliminan los anteriores a LOG_RETENTION.
+
+    LOG_SIZE=512MB
+    LOG_TOTAL=10GB
+    LOG_RETENTION=30d
+
+Los registros son texto, así que cualquier herramienta puede buscar en
+ellos o archivarlos. Para conservar un día, guarda su carpeta.
+
+    grep -r "went wrong" logs/2026-12-*
+    tar -czf 2026-12-09.tar.gz logs/2026-12-09

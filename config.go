@@ -23,6 +23,8 @@ type config struct {
 	TTL       time.Duration
 	Retry     time.Duration
 	LogDir    string
+	LogSize   int64
+	LogTotal  int64
 	Retention time.Duration
 
 	Host    string
@@ -52,6 +54,8 @@ var settings = []setting{
 	{"RUNNER_TTL", "0", "replace runners idle this long, 0 for never"},
 	{"RETRY_DELAY", "30s", "pause after a runner fails, doubling up to ten minutes"},
 	{"LOG_DIR", "logs", "folder for run logs, or off"},
+	{"LOG_SIZE", "512MB", "longest one runner's log may get, 0 for no limit"},
+	{"LOG_TOTAL", "10GB", "space for all run logs, where the oldest go first, 0 for no limit"},
 	{"LOG_RETENTION", "30d", "delete run logs older than this, 0 to keep them"},
 }
 
@@ -80,6 +84,8 @@ func (e *env) config() config {
 		TTL:       e.dur("RUNNER_TTL"),
 		Retry:     e.dur("RETRY_DELAY"),
 		LogDir:    e.str("LOG_DIR"),
+		LogSize:   e.size("LOG_SIZE"),
+		LogTotal:  e.size("LOG_TOTAL"),
 		Retention: e.dur("LOG_RETENTION"),
 		Host:      host,
 		Image:     cmp.Or(vars["IMAGE"], vars["DISK"]),
@@ -242,6 +248,26 @@ func (e *env) dur(key string) time.Duration {
 		e.fail("%s %v", key, err)
 	}
 	return d
+}
+
+func (e *env) size(key string) int64 {
+	n, err := parseSize(e.str(key))
+	if err != nil {
+		e.fail("%s must be a size such as 512MB", key)
+	}
+	return n
+}
+
+// parseSize accepts a number of bytes, or of KB, MB, GB or TB.
+func parseSize(s string) (int64, error) {
+	s, unit := strings.ToUpper(s), int64(1)
+	for i, u := range []string{"KB", "MB", "GB", "TB"} {
+		if n, ok := strings.CutSuffix(s, u); ok {
+			s, unit = n, 1<<(10*(i+1))
+		}
+	}
+	n, err := strconv.ParseUint(s, 10, 32)
+	return int64(n) * unit, err
 }
 
 // parseDuration accepts Go durations such as 90s or 1h30m, a bare number of

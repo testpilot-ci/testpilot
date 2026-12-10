@@ -25,9 +25,9 @@ var (
 	errBoot    = errors.New("no runner connected within BOOT_TIMEOUT. The image may be broken, or older than Testpilot and in need of a rebuild")
 )
 
-// maxOutput is how much of a runner's output is kept, so that a job cannot
+// maxPrinted is how much of a runner's output is printed, so that a job cannot
 // fill the disk with it.
-const maxOutput = 10 << 20
+const maxPrinted = 10 << 20
 
 // keepAlive keeps one slot filled with a runner until ctx is cancelled or the
 // pool drains. The pause after a failure doubles each time, up to ten
@@ -83,12 +83,15 @@ func (p *pool) once(ctx context.Context, name string, n int) error {
 	r := newRun(cfg, name, n)
 	log := openRunLog(cfg.LogDir, r)
 	slog.Info("runner started", "runner", name)
-	size := 0
+	size := int64(0)
 	err = backend(ctx, cfg, name, reg.key, n, func(s string) {
 		r.line(s)
 		p.set(n, r.slot())
-		if size += len(s); size < maxOutput {
+		size += int64(len(s))
+		if cfg.LogSize == 0 || size < cfg.LogSize {
 			log.line(s)
+		}
+		if size < maxPrinted {
 			fmt.Printf("[%s] %s\n", name, s)
 		}
 	})

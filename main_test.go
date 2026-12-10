@@ -136,7 +136,7 @@ func TestOutputLimit(t *testing.T) {
 	}
 	gh := newGitHub(t, &fakeGitHub{})
 	cfg := testConfig(writeScript(t, `echo "Running job: test"; yes "$(printf %01000d 0)" | head -n 12000; echo "Job test completed with result: Failed"`, ""))
-	cfg.LogDir = t.TempDir()
+	cfg.LogDir, cfg.LogSize = t.TempDir(), 10<<20
 	if err := newPool(cfg, gh).once(t.Context(), "loud", 0); err != nil {
 		t.Fatal(err)
 	}
@@ -144,7 +144,7 @@ func TestOutputLimit(t *testing.T) {
 	if len(runs) != 1 || runs[0].Result != "Failed" {
 		t.Fatalf("the runs are %+v", runs)
 	}
-	if fi, err := os.Stat(filepath.Join(cfg.LogDir, runs[0].Log)); err != nil || fi.Size() < maxOutput || fi.Size() > maxOutput*11/10 {
+	if fi, err := os.Stat(filepath.Join(cfg.LogDir, runs[0].Log)); err != nil || fi.Size() < cfg.LogSize || fi.Size() > cfg.LogSize*11/10 {
 		t.Errorf("the log has %d bytes, %v", fi.Size(), err)
 	}
 }
@@ -342,6 +342,38 @@ func TestPrune(t *testing.T) {
 	}
 	if got := strings.Join(left, " "); got != "2026-11-09 2026-12-09 notes" {
 		t.Errorf("left %q", got)
+	}
+}
+
+func TestTrim(t *testing.T) {
+	dir := t.TempDir()
+	for i, name := range []string{"2026-12-08/a.log", "2026-12-09/b.log", "2026-12-09/c.log", "2026-12-09/runs.jsonl", "mine/d.log"} {
+		p := filepath.Join(dir, name)
+		os.MkdirAll(filepath.Dir(p), 0o700)
+		os.WriteFile(p, make([]byte, 100), 0o600)
+		when := time.Now().Add(time.Duration(i) * time.Second)
+		os.Chtimes(p, when, when)
+	}
+	trim(dir, 150)
+	left, _ := filepath.Glob(filepath.Join(dir, "*", "*"))
+	for i, p := range left {
+		left[i] = filepath.Base(p)
+	}
+	if got := strings.Join(left, " "); got != "c.log runs.jsonl d.log" {
+		t.Errorf("left %q", got)
+	}
+}
+
+func TestParseSize(t *testing.T) {
+	for in, want := range map[string]int64{"0": 0, "100": 100, "512MB": 512 << 20, "10gb": 10 << 30} {
+		if got, err := parseSize(in); err != nil || got != want {
+			t.Errorf("parseSize(%q) = %v, %v, want %v", in, got, err, want)
+		}
+	}
+	for _, in := range []string{"-1", "lots", "MB", ""} {
+		if _, err := parseSize(in); err == nil {
+			t.Errorf("parseSize(%q) was accepted", in)
+		}
 	}
 }
 

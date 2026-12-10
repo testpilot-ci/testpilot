@@ -105,7 +105,7 @@ func runPool(files []string) error {
 	defer stop()
 	slog.Info("starting", "pool", cfg.Pool, "size", cfg.Size, "labels", cfg.Labels, "run", cfg.Run, "logs", cfg.LogDir)
 
-	go pruneLoop(ctx, cfg.LogDir, cfg.Retention)
+	go pruneLoop(ctx, cfg)
 	newPool(cfg, svc).run(ctx)
 	slog.Info("stopped")
 	return nil
@@ -189,9 +189,10 @@ func showConfig(files []string) error {
 	w.Flush()
 	fmt.Print(`
 Durations take Go syntax such as 90s or 1h30m, a plain number of
-milliseconds, or days written as 30d. Variables that start with SERVICE_
-are for the service alone, and any other, such as IMAGE or CPUS, is passed
-to the backend. See testpilot help services and testpilot help backends.
+milliseconds, or days written as 30d. Sizes are bytes, or have KB, MB, GB
+or TB after them. Variables that start with SERVICE_ are for the service
+alone, and any other, such as IMAGE or CPUS, is passed to the backend. See
+testpilot help services and testpilot help backends.
 `)
 	return nil
 }
