@@ -7,6 +7,7 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
+	"io"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -46,6 +47,10 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.created++
 		w.WriteHeader(http.StatusCreated)
 		json.NewEncoder(w).Encode(map[string]any{"runner": map[string]any{"id": f.created}, "encoded_jit_config": "JIT-" + body.Name})
+	case r.Method == "GET" && r.URL.Path == "/repos/acme/api/actions/runs/42/attempts/1/jobs":
+		io.WriteString(w, `{"jobs": [
+			{"runner_name": null, "created_at": "2026-12-09T23:10:00Z", "started_at": "2026-12-09T23:10:01Z"},
+			{"runner_name": "srv-a-linux-0-abc", "created_at": "2026-12-09T23:10:32Z", "started_at": "2026-12-09T23:15:36Z"}]}`)
 	case r.Method == "GET" && r.URL.Path == runners:
 		json.NewEncoder(w).Encode(map[string]any{"total_count": 7})
 	case r.Method == "DELETE" && strings.HasPrefix(r.URL.Path, runners+"/"):
@@ -183,8 +188,8 @@ func TestRunRecord(t *testing.T) {
 func TestRunLog(t *testing.T) {
 	gh := newGitHub(t, &fakeGitHub{})
 	cfg := testConfig(script(t,
-		`echo "Listening for Jobs"; echo "boot noise" >&2; echo "Job test completed with result: Succeeded"`,
-		`"Listening for Jobs"; [Console]::Error.WriteLine("boot noise"); "Job test completed with result: Succeeded"`))
+		`echo "Listening for Jobs"; echo "::testpilot:: REPOSITORY=acme/api"; echo "::testpilot:: RUN_ID=42"; echo "::testpilot:: RUN_ATTEMPT=1"; echo "boot noise" >&2; echo "Job test completed with result: Succeeded"`,
+		`"Listening for Jobs"; "::testpilot:: REPOSITORY=acme/api"; "::testpilot:: RUN_ID=42"; "::testpilot:: RUN_ATTEMPT=1"; [Console]::Error.WriteLine("boot noise"); "Job test completed with result: Succeeded"`))
 	cfg.LogDir = t.TempDir()
 
 	if err := once(t.Context(), cfg, gh, "srv-a-linux-0-abc", 0); err != nil {
@@ -197,6 +202,9 @@ func TestRunLog(t *testing.T) {
 	rec := runs[0]
 	if rec.Runner != "srv-a-linux-0-abc" || rec.Result != "Succeeded" {
 		t.Errorf("record %+v", rec)
+	}
+	if rec.QueueMS == nil || *rec.QueueMS != 304000 {
+		t.Errorf("queue_ms %v, want 304000", rec.QueueMS)
 	}
 
 	path := filepath.Join(cfg.LogDir, rec.Log)
@@ -257,6 +265,19 @@ func TestCountRunners(t *testing.T) {
 	n, err := newGitHub(t, &fakeGitHub{}).CountRunners(context.Background())
 	if err != nil || n != 7 {
 		t.Errorf("CountRunners = %d, %v", n, err)
+	}
+}
+
+func TestQueueTime(t *testing.T) {
+	gh := newGitHub(t, &fakeGitHub{})
+	wait, err := gh.QueueTime(t.Context(), "acme/api", "42", "1", "srv-a-linux-0-abc")
+	if err != nil || wait != 304*time.Second {
+		t.Errorf("QueueTime = %v, %v, want 5m4s", wait, err)
+	}
+	for _, c := range [][3]string{{"acme/api", "42", "other"}, {"evil/api", "42", "srv-a-linux-0-abc"}, {"acme/api", "../1", "srv-a-linux-0-abc"}} {
+		if _, err := gh.QueueTime(t.Context(), c[0], c[1], "1", c[2]); err == nil {
+			t.Errorf("QueueTime accepted %v", c)
+		}
 	}
 }
 

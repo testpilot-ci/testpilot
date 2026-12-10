@@ -201,7 +201,7 @@ func showRuns(args []string) error {
 	}
 
 	w := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(w, "WHEN\tHOST\tPOOL\tRESULT\tREPOSITORY\tJOB\tTOOK")
+	fmt.Fprintln(w, "WHEN\tHOST\tPOOL\tRESULT\tREPOSITORY\tJOB\tWAITED\tTOOK")
 	for _, r := range runs {
 		when, _ := time.Parse(stamp, r.Time)
 		result := r.Result
@@ -211,9 +211,13 @@ func showRuns(args []string) error {
 		case r.Expired:
 			result = "expired"
 		}
+		waited := "-"
+		if r.QueueMS != nil {
+			waited = (time.Duration(*r.QueueMS) * time.Millisecond).String()
+		}
 		took := (time.Duration(r.TotalMS) * time.Millisecond).Round(100 * time.Millisecond)
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", when.Local().Format("Jan _2 15:04"),
-			r.Host, r.Pool, cmp.Or(result, "-"), cmp.Or(r.Repository, "-"), cmp.Or(r.Job, "-"), took)
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", when.Local().Format("Jan _2 15:04"),
+			r.Host, r.Pool, cmp.Or(result, "-"), cmp.Or(r.Repository, "-"), cmp.Or(r.Job, "-"), waited, took)
 	}
 	return w.Flush()
 }

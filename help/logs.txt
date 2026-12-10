@@ -13,6 +13,7 @@ testpilot runs shows the newest records. For anything more, use jq.
 
     cat logs/*/runs.jsonl | jq 'select(.result == "Failed")'
     cat logs/*/runs.jsonl | jq -s 'group_by(.pool) | map({pool: .[0].pool, runs: length})'
+    cat logs/*/runs.jsonl | jq -s 'group_by(.pool) | map({pool: .[0].pool, longest_wait: (map(.queue_ms) | max)})'
 
 A record names the host, pool, slot, runner, labels, backend, image and
 the image's build, as image_id.
@@ -21,6 +22,11 @@ actor and event. It gives the result, the times boot_ms, idle_ms, job_ms
 and total_ms, whether the runner expired while idle, and any error. A
 runner cut off because Testpilot stopped has the result stopped.
 
+queue_ms is how long the job waited for this runner, and testpilot runs
+shows it as WAITED. It comes from GitHub, and is missing unless the App
+has the repository permission Actions, read.
+
 The job fields come from a hook in the runner image that runs as a job
 starts. The job then runs on the same machine, so treat those fields as a
-helpful note rather than proof. Everything else comes from Testpilot.
+helpful note rather than proof. Everything else comes from Testpilot
+and GitHub.

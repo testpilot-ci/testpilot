@@ -7,7 +7,8 @@ The GitHub App
        the webhook off. Give it the organization permission Self-hosted
        runners, read and write. For a personal account, where the target
        is owner/repo, give it the repository permission Administration,
-       read and write, instead.
+       read and write, instead. Add the repository permission Actions,
+       read, to record how long jobs wait for a runner.
     2. Note the App ID and generate a private key. Make one key per host,
        so that a lost host can be cut off without touching the others.
     3. Install the App on the organization. The installation ID is the
@@ -43,7 +44,7 @@ starting from the examples in deploy/pools. Then start a pool.
 
 A Mac
 
-    brew install cirruslabs/cli/tart qemu
+    brew install openai/tools/tart qemu
     sudo install -m 755 testpilot /usr/local/bin/
     sudo mkdir -p /usr/local/opt/testpilot /usr/local/etc/testpilot/pools /usr/local/var/testpilot
     sudo chown -R "$USER" /usr/local/opt/testpilot /usr/local/etc/testpilot /usr/local/var/testpilot
@@ -80,3 +81,10 @@ Actions settings, and workflows reach them by label. Every runner is also
 labelled with its host and pool, to send a job to one machine or pool.
 
     runs-on: [self-hosted, linux, x64]
+
+GitHub gives a job to any free runner that has all the labels it asks for,
+and a pool cannot turn a job away. To keep ordinary jobs off a special
+pool, leave the ordinary labels off it. A pool with only LABELS=vm never
+gets the job above, and its own jobs ask for it by name.
+
+    runs-on: [self-hosted, vm]

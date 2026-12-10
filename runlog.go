@@ -53,6 +53,7 @@ type record struct {
 	Actor      string   `json:"actor,omitempty"`
 	Event      string   `json:"event,omitempty"`
 	Result     string   `json:"result,omitempty"`
+	QueueMS    *int64   `json:"queue_ms,omitempty"`
 	BootMS     int64    `json:"boot_ms,omitempty"`
 	IdleMS     int64    `json:"idle_ms,omitempty"`
 	JobMS      int64    `json:"job_ms,omitempty"`

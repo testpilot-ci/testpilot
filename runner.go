@@ -85,6 +85,14 @@ func once(ctx context.Context, cfg config, gh *GitHub, name string, slot int) er
 	if stopped && rec.Result == "" {
 		rec.Result = "stopped"
 	}
+	if rec.RunID != "" && !stopped {
+		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		if d, err := gh.QueueTime(ctx, rec.Repository, rec.RunID, rec.RunAttempt, name); err == nil {
+			ms := d.Milliseconds()
+			rec.QueueMS = &ms
+		}
+		cancel()
+	}
 	log.close(&rec)
 	slog.Info("runner finished", "runner", name, "result", rec.Result, "repository", rec.Repository,
 		"job_ms", rec.JobMS, "total_ms", rec.TotalMS, "expired", rec.Expired, "err", rec.Error)

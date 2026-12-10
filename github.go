@@ -16,6 +16,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"runtime"
 	"strconv"
@@ -25,7 +26,7 @@ import (
 )
 
 // GitHub speaks to the GitHub API as an App. It knows just enough to create,
-// count and delete runners. Target is an organization, or owner/repo for a
+// count and delete runners, and to see how long their jobs waited. Target is an organization, or owner/repo for a
 // personal account.
 type GitHub struct {
 	API       string
@@ -65,6 +66,39 @@ func (g *GitHub) JITConfig(ctx context.Context, name string, labels []string) (i
 		return 0, "", errors.New("GitHub returned an empty runner configuration")
 	}
 	return out.Runner.ID, out.JIT, nil
+}
+
+// QueueTime returns how long a job waited before the named runner took it. It
+// needs the App to have the Actions permission. The run's details come from
+// the job itself, so only the target's own repositories are looked up.
+func (g *GitHub) QueueTime(ctx context.Context, repo, runID, attempt, runner string) (time.Duration, error) {
+	owner, name, _ := strings.Cut(repo, "/")
+	target, _, _ := strings.Cut(g.Target, "/")
+	id, err1 := strconv.ParseInt(runID, 10, 64)
+	try, err2 := strconv.Atoi(attempt)
+	if !strings.EqualFold(owner, target) || err1 != nil || err2 != nil {
+		return 0, errors.New("the job did not name its run")
+	}
+	var out struct {
+		Jobs []struct {
+			RunnerName string    `json:"runner_name"`
+			CreatedAt  time.Time `json:"created_at"`
+			StartedAt  time.Time `json:"started_at"`
+		} `json:"jobs"`
+	}
+	for page := 1; page == 1 || len(out.Jobs) == 100; page++ {
+		out.Jobs = nil
+		path := fmt.Sprintf("/repos/%s/%s/actions/runs/%d/attempts/%d/jobs?per_page=100&page=%d", owner, url.PathEscape(name), id, try, page)
+		if _, err := g.call(ctx, "GET", path, nil, &out); err != nil {
+			return 0, err
+		}
+		for _, j := range out.Jobs {
+			if j.RunnerName == runner {
+				return max(0, j.StartedAt.Sub(j.CreatedAt)), nil
+			}
+		}
+	}
+	return 0, errors.New("the run has no job for this runner")
 }
 
 // DeleteRunner removes a runner. A runner that is already gone is not an error.
