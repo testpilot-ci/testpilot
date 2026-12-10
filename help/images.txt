@@ -86,7 +86,7 @@ Build the image, and use it in a qemu.sh pool.
 Start the phone in your job before testing.
 
     - run: |
-        ~/android/emulator/emulator -avd phone -no-window -no-audio -no-snapshot &
+        ~/android/emulator/emulator -avd phone -no-window -no-audio -no-snapshot >emulator.log 2>&1 &
         until [ "$(~/android/platform-tools/adb shell getprop sys.boot_completed)" = 1 ]; do sleep 2; done
 
 For a TV, watch or car, pick another system from sdkmanager --list.
