@@ -22,6 +22,7 @@ var (
 	errExpired = errors.New("expired")
 	errDrained = errors.New("drained")
 	errNoJob   = errors.New("the runner stopped without taking a job")
+	errTimeout = errors.New("the job ran longer than JOB_TIMEOUT")
 	errBoot    = errors.New("no runner connected within BOOT_TIMEOUT. The image may be broken, or older than Testpilot and in need of a rebuild")
 )
 
@@ -72,9 +73,13 @@ func (p *pool) once(ctx context.Context, name string, n int) error {
 	r := newRun(cfg, name, n)
 	log := openRunLog(cfg.LogDir, r)
 	slog.Info("runner started", "runner", name)
+	var limit *time.Timer
 	size := int64(0)
 	err = backend(ctx, cfg, name, reg.key, n, func(s string) {
 		r.line(s)
+		if limit == nil && !r.job.IsZero() {
+			limit = time.AfterFunc(cfg.Timeout, func() { stop(errTimeout) })
+		}
 		p.set(n, r.slot())
 		size += int64(len(s))
 		if cfg.LogSize == 0 || size < cfg.LogSize {
@@ -84,6 +89,9 @@ func (p *pool) once(ctx context.Context, name string, n int) error {
 			fmt.Printf("[%s] %s\n", name, s)
 		}
 	})
+	if limit != nil {
+		limit.Stop()
+	}
 	cause := context.Cause(ctx)
 	switch cause {
 	case nil:
@@ -92,8 +100,8 @@ func (p *pool) once(ctx context.Context, name string, n int) error {
 		if err == nil && r.job.IsZero() {
 			err = errNoJob
 		}
-	case errBoot:
-		err = errBoot
+	case errBoot, errTimeout:
+		err = cause
 	default:
 		err = nil
 	}
@@ -169,13 +177,9 @@ func after(d time.Duration) <-chan time.Time {
 	return time.After(d)
 }
 
-// backend runs the backend script, passing each line it prints to onLine. A
-// timeout or shutdown stops everything the
-// script started, not just the script.
+// backend runs the backend script, passing each line it prints to onLine. Once
+// ctx is cancelled it stops everything the script started, not just the script.
 func backend(ctx context.Context, cfg config, name, key string, slot int, onLine func(string)) error {
-	ctx, cancel := context.WithTimeout(ctx, cfg.Timeout)
-	defer cancel()
-
 	pr, pw, err := os.Pipe()
 	if err != nil {
 		return err

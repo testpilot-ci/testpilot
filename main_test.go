@@ -168,12 +168,13 @@ func TestPrintable(t *testing.T) {
 	}
 }
 
-func TestTimeoutStopsBackend(t *testing.T) {
-	cfg := testConfig(writeScript(t, "sleep 60", "Start-Sleep 60"))
+func TestJobTimeout(t *testing.T) {
+	gh := newGitHub(t, &fakeGitHub{busy: true})
+	cfg := testConfig(writeScript(t, `sleep 1; echo "Running job: test"; sleep 60`, `Start-Sleep 1; "Running job: test"; Start-Sleep 60`))
 	cfg.Timeout = 200 * time.Millisecond
 	start := time.Now()
-	if err := backend(t.Context(), cfg, "x", "jit", 0, func(string) {}); err == nil {
-		t.Error("a killed backend should report an error")
+	if err := once(t, newPool(cfg, gh), "slow", 0); err != errTimeout {
+		t.Errorf("got %v", err)
 	}
 	if d := time.Since(start); d > 10*time.Second {
 		t.Errorf("backend took %v to stop", d)

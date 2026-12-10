@@ -50,7 +50,7 @@ var settings = []setting{
 	{"LABELS", "", "runner labels, separated by commas, with self-hosted, the host and the pool added"},
 	{"RUN", "", "backend that boots one machine"},
 	{"BOOT_TIMEOUT", "10m", "longest a machine may take to start, 0 for no limit"},
-	{"JOB_TIMEOUT", "6h", "longest a runner may live, busy or not"},
+	{"JOB_TIMEOUT", "6h", "longest a job may run"},
 	{"RUNNER_TTL", "0", "replace runners idle this long, 0 for never"},
 	{"RETRY_DELAY", "30s", "pause after a runner fails, doubling up to ten minutes"},
 	{"LOG_DIR", "logs", "folder for run logs, or off"},
