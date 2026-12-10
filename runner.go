@@ -116,6 +116,7 @@ func (p *pool) once(ctx context.Context, name string, n int) error {
 			ms := d.Milliseconds()
 			rec.QueueMS = &ms
 		}
+		gh.warnOld(ctx, rec.Version)
 		cancel()
 	}
 	log.close(&rec)

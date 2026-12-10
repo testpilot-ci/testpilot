@@ -106,6 +106,12 @@ else
   guest_wait "$qpid"
 fi
 
+# testpilot try runs a command in a new machine.
+if [ "${1:-}" = try ]; then
+  guest "$2"
+  exit
+fi
+
 rc=0
 guest_run || rc=$?
 [ "$rc" = 99 ] || exit "$rc"

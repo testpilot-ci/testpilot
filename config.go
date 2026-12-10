@@ -57,6 +57,16 @@ var settings = []setting{
 
 func load(vars map[string]string) (config, service, error) {
 	e := env{vars: vars}
+	cfg, svc := e.config(), e.service()
+	if e.errs != nil {
+		e.fail("Run testpilot config to see every setting.")
+	}
+	return cfg, svc, errors.Join(e.errs...)
+}
+
+// config builds everything but the service.
+func (e *env) config() config {
+	vars := e.vars
 	host, _ := os.Hostname()
 	host, _, _ = strings.Cut(strings.ToLower(host), ".")
 
@@ -111,11 +121,7 @@ func load(vars map[string]string) (config, service, error) {
 	} else if err := os.MkdirAll(cfg.LogDir, 0o700); err != nil {
 		e.fail("LOG_DIR cannot be created (%v)", err)
 	}
-	svc := e.service()
-	if e.errs != nil {
-		e.fail("Run testpilot config to see every setting.")
-	}
-	return cfg, svc, errors.Join(e.errs...)
+	return cfg
 }
 
 // logDir is where the pools that share these settings keep their logs.

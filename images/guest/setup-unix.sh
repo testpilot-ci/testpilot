@@ -8,7 +8,8 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 pubkey=${1:?usage: setup-unix.sh "<ssh public key>"}
-version=${RUNNER_VERSION:-2.338.2}
+# GitHub stops sending jobs to old runners, so get the newest.
+version=${RUNNER_VERSION:-$(curl -fsSLo /dev/null -w '%{url_effective}' https://github.com/actions/runner/releases/latest | sed 's/.*v//')}
 
 case "$(uname -s)" in Darwin) os=osx ;; *) os=linux ;; esac
 case "$(uname -m)" in arm64|aarch64) arch=arm64 ;; *) arch=x64 ;; esac

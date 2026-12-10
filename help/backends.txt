@@ -73,8 +73,8 @@ Build the image with ARCH, and set the same ARCH in the pool.
 
 Other systems
 
-GitHub's runner works on Linux, Windows and macOS. To test on another
-system, such as FreeBSD, run it in a virtual machine inside a Linux job.
+GitHub's runner works on Linux, Windows and macOS. To test on any other,
+such as FreeBSD, use testpilot try. See testpilot help agents.
 
 Your own backend
 
@@ -99,3 +99,7 @@ runs the backend with the word open, and the same TESTPILOT_NAME, when
 you want a shell in it.
 
     ::testpilot:: KEPT=yes
+
+For testpilot try, it is run with the word try and a command. It should
+run that in a new machine's shell, pass on standard input, and exit as
+the command does.

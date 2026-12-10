@@ -18,6 +18,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -40,6 +41,7 @@ type GitHub struct {
 	mu      sync.Mutex
 	token   string
 	expires time.Time
+	checked time.Time // when warnOld last looked
 }
 
 func (g *GitHub) runnersPath() string {
@@ -144,6 +146,33 @@ func (g *GitHub) Check(ctx context.Context) (string, error) {
 		return "", fmt.Errorf("GitHub refused the App\n%w", err)
 	}
 	return fmt.Sprintf("The App can manage runners for %s, which has %d registered right now.", g.Target, out.Total), nil
+}
+
+// versions finds the version in the name of a runner download, such as
+// actions-runner-linux-x64-2.338.2.tar.gz.
+var versions = regexp.MustCompile(`\d+\.\d+\.\d+`)
+
+// warnOld says once a day if GitHub has a newer runner than the image's.
+// After a while GitHub sends the old one no jobs.
+func (g *GitHub) warnOld(ctx context.Context, have string) {
+	g.mu.Lock()
+	due := have != "" && time.Since(g.checked) > 24*time.Hour
+	if due {
+		g.checked = time.Now()
+	}
+	g.mu.Unlock()
+	if !due {
+		return
+	}
+	var out []struct {
+		Filename string `json:"filename"`
+	}
+	if _, err := g.call(ctx, "GET", g.runnersPath()+"/downloads", nil, &out); err != nil || len(out) == 0 {
+		return
+	}
+	if newest := versions.FindString(out[0].Filename); newest != "" && newest != have {
+		slog.Warn("the image has an old GitHub runner. Rebuild it, as GitHub stops sending jobs to old runners.", "have", have, "newest", newest)
+	}
 }
 
 func (g *GitHub) call(ctx context.Context, method, path string, body, out any) (int, error) {

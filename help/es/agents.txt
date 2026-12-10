@@ -1,0 +1,45 @@
+Los agentes y las personas pueden probar su trabajo antes de subirlo.
+Testpilot copia la carpeta en la que están a una máquina nueva, ejecuta
+allí un comando y elimina la máquina.
+
+    testpilot try pools/linux.env make test
+
+Termina igual que el comando. Los archivos que git ignora no se envían,
+y la carpeta no cambia. JOB_TIMEOUT es lo máximo que puede tardar.
+
+Decírselo a un agente
+
+Pon esto, en el idioma que quieras, donde tu agente busque
+instrucciones, como AGENTS.md.
+
+    Before you push, run testpilot try pools/linux.env make test.
+
+Muchos a la vez
+
+Con docker.sh, los agentes pueden probar a la vez tantas cosas como
+quepan en la máquina anfitriona. Con qemu.sh, cada grupo prueba una a la
+vez.
+
+Cualquier sistema
+
+Funciona con cualquier sistema al que llegues por SSH, tenga o no runner
+de GitHub. FreeBSD es uno. Instálalo en un disco qcow2, con un usuario
+llamado runner que acepte tu clave. Apágalo y crea un archivo de grupo
+para él. No hace falta iniciar el grupo.
+
+    POOL=freebsd
+    LABELS=freebsd
+    RUN=/opt/testpilot/backends/qemu.sh
+    DISK=/var/lib/testpilot/images/freebsd.qcow2
+    SSH_KEY=vm_key
+
+    testpilot try freebsd.env make test
+
+Seguridad
+
+El comando ve los archivos que envías y nada más de lo tuyo. Tiene la
+misma red que las tareas del grupo.
+
+El agente se ejecuta fuera de la máquina, como quien lo inició. Quien
+puede usar Docker controla toda la máquina anfitriona, así que es mejor
+Docker sin root o qemu.sh. hyperv.ps1 aún no puede probar cosas.

@@ -10,11 +10,17 @@ falló. Para más, usa jq.
     cat logs/*/runs.jsonl | jq -s 'group_by(.pool) | map({pool: .[0].pool, runs: length})'
     cat logs/*/runs.jsonl | jq -s 'group_by(.pool) | map({pool: .[0].pool, longest_wait: (map(.queue_ms) | max)})'
 
+Esto encuentra las tareas inestables, que fallaron y pasaron en el mismo
+commit.
+
+    cat logs/*/runs.jsonl | jq -s 'map(select(.job)) | group_by([.repository, .workflow, .job, .sha]) | map(select(map(.result) | contains(["Failed", "Succeeded"])) | .[0] | {repository, job, sha})'
+
 Paneles
 
-Testpilot no tiene un panel. Sus registros son líneas de JSON, que casi
-cualquier herramienta de registros puede leer. Ejecuta la tuya con el
-usuario de Testpilot, ya que nadie más puede ver los archivos.
+Testpilot no tiene un panel. Sus registros son líneas de JSON, igual que
+lo que imprime testpilot status --json, y casi cualquier herramienta de
+registros puede leerlos. Ejecuta la tuya con el usuario de Testpilot, ya
+que nadie más puede ver los archivos.
 
 Los registros
 
@@ -27,6 +33,7 @@ son menos evidentes.
     job_ms     cuánto duró la tarea
     expired    si se reemplazó por estar inactivo
     image_id   qué versión de la imagen usó
+    runner_version   qué versión del runner de GitHub tenía
     kept       si se conservó la máquina de una tarea que falló
 
 La propia máquina informa de qué tarea ejecutó, así que toma el
