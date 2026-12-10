@@ -539,7 +539,7 @@ func TestOpen(t *testing.T) {
 func TestTry(t *testing.T) {
 	t.Chdir(t.TempDir())
 	run := writeScript(t, `cat > "$SENT"; echo "$1 $2 $GITHUB_APP_KEY$SERVICE_TOKEN" > tried; exit 7`, "")
-	os.WriteFile("p.env", []byte("POOL=linux\nLABELS=x\nRUN="+run+"\nSENT=sent.tar\nSERVICE_TOKEN=s3cret\n"), 0o600)
+	os.WriteFile("p.env", []byte("POOL=linux\nLABELS=x\nMEMORY=64MB\nRUN="+run+"\nSENT=sent.tar\nSERVICE_TOKEN=s3cret\n"), 0o600)
 	if err := tryCommand([]string{"p.env", "true"}); err == nil {
 		t.Error("tried a folder that is not in git")
 	}
