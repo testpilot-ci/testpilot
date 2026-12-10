@@ -1,0 +1,31 @@
+GitHub gives a job to any free runner that has every label the job asks
+for. A pool cannot turn a job away, so its labels decide which jobs it
+gets.
+
+Runners have the labels in LABELS, and Testpilot adds self-hosted, the
+host's name and the pool's name.
+
+Containers and virtual machines
+
+Give a special pool one label of its own, and leave the ordinary ones off.
+
+    pools/linux.env       LABELS=linux,x64
+    pools/linux-vm.env    LABELS=vm
+
+Ordinary jobs then go to the containers, and only jobs that ask for a
+virtual machine get one.
+
+    runs-on: [self-hosted, linux, x64]
+    runs-on: [self-hosted, vm]
+
+If the second pool had linux and x64 too, ordinary jobs could fill it, and
+the jobs that need it would wait behind them.
+
+Common mistakes
+
+A job that asks only for self-hosted can land on any pool.
+
+A job that asks for both linux and vm never starts here, since no pool has
+both.
+
+A pool named linux has the label linux, whatever LABELS says.

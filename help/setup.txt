@@ -77,14 +77,7 @@ image, a missing tool or a wrong GUEST_CMD before any job does.
     testpilot check --boot github.env pools/linux.env
 
 Once a pool is running, its runners appear under the organization's
-Actions settings, and workflows reach them by label. Every runner is also
-labelled with its host and pool, to send a job to one machine or pool.
+Actions settings, and workflows reach them by label. See testpilot help
+labels.
 
     runs-on: [self-hosted, linux, x64]
-
-GitHub gives a job to any free runner that has all the labels it asks for,
-and a pool cannot turn a job away. To keep ordinary jobs off a special
-pool, leave the ordinary labels off it. A pool with only LABELS=vm never
-gets the job above, and its own jobs ask for it by name.
-
-    runs-on: [self-hosted, vm]

@@ -22,7 +22,8 @@ The topics are
 
     setup      connect to GitHub and install on Linux, a Mac or Windows
     backends   how a pool boots machines, and how to write your own
-    images     build Linux, Windows and macOS runner images
+    images     build runner images, and test on phones
+    labels     choose which jobs a pool gets
     logs       what the run log keeps and how to search it
     security   what Testpilot guards against
     config     the settings, same as testpilot config
