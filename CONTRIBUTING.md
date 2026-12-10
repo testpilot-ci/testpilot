@@ -2,8 +2,8 @@
 
 Testpilot stays useful by staying small. It is one Go program with no
 dependencies outside the standard library, settings in plain files, and a
-short script for each kind of machine or git service. Most good changes make it faster,
-easier to use, or shorter. Few make it bigger.
+short script for each kind of machine or git service. Most good changes make
+it faster, easier to use, or shorter. Few make it bigger.
 
 ## Before you start
 

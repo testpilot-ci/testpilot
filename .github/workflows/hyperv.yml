@@ -13,13 +13,13 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       # Building the guest takes a quarter of an hour, so it is built once
       # and kept until its recipe changes. Raise the number after changing
       # the steps that build it.
       - id: guest
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: C:\hv
           key: hyperv-guest-1-${{ hashFiles('.github/hyperv-user-data.yaml') }}
@@ -86,7 +86,7 @@ jobs:
           Remove-VM -Name bake -Force
 
       - if: steps.guest.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: C:\hv
           key: ${{ steps.guest.outputs.cache-primary-key }}

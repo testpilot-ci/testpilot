@@ -12,8 +12,10 @@ las tareas de tu red local y, en contenedores, unas de otras. En un Mac,
 máquinas un conmutador propio y bloquéale la red local en el Firewall de
 Windows.
 
-Usa solo repositorios privados. En uno público, cualquiera podría
-ejecutar código en tu máquina abriendo una pull request.
+Los repositorios privados son lo más seguro. En uno público, cualquiera
+puede abrir una pull request con código que ejecutar. En la
+configuración de Actions en GitHub, exige aprobación para todos los
+colaboradores externos, y lee su código antes de aprobarlo.
 
 Quien esté en el grupo docker controla toda la máquina. Docker sin root
 lo evita.
