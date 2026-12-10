@@ -7,9 +7,11 @@ FROM ubuntu:24.04
 # GitHub stops sending jobs to old runners, so get the newest.
 ARG RUNNER_VERSION
 
+# Git writes files much faster with a worker for each core.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates curl git jq sudo tar unzip zip xz-utils zstd \
  && rm -rf /var/lib/apt/lists/* \
+ && git config --system checkout.workers 0 \
  && useradd -m -s /bin/bash runner \
  && echo 'runner ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/runner
 

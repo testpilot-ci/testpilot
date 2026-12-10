@@ -135,6 +135,22 @@ every night.
 Build only from your main branch, because what is in the image reaches
 every job.
 
+Faster checkouts
+
+Put a clone of your project in the image too, where actions/checkout will
+find it. Each job then fetches only what has changed since.
+
+    FROM testpilot/runner-linux
+    RUN git clone -q -c core.checkStat=minimal -c core.trustctime=false https://github.com/you/app _work/app/app
+
+The folder is the repository's name, twice. In the image of a machine
+it is ~/actions-runner/_work/app/app. Build with --no-cache, so that the
+clone is new each time.
+
+The image then holds your code, so keep it, and its pool, to those who
+may read it. A private repository needs a token to clone. Pass that as a
+build secret, so that it stays out of the image.
+
 Many machines
 
 Build the image on one machine, and push it to your registry.

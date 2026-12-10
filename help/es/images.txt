@@ -138,6 +138,24 @@ la rehaga cada noche.
 Créala solo desde tu rama principal, porque lo que hay en la imagen
 llega a todas las tareas.
 
+Descargas más rápidas
+
+Pon también un clon de tu proyecto en la imagen, donde actions/checkout
+lo encontrará. Así cada tarea descarga solo lo que ha cambiado desde
+entonces.
+
+    FROM testpilot/runner-linux
+    RUN git clone -q -c core.checkStat=minimal -c core.trustctime=false https://github.com/you/app _work/app/app
+
+La carpeta es el nombre del repositorio, dos veces. En la imagen de una
+máquina virtual es ~/actions-runner/_work/app/app. Créala con --no-cache,
+para que el clon sea nuevo cada vez.
+
+La imagen contiene entonces tu código, así que resérvala, junto con su
+grupo, a quienes puedan leerlo. Un repositorio privado necesita un token
+para clonarse. Pásalo como secreto de compilación, para que no quede en
+la imagen.
+
 Muchas máquinas
 
 Crea la imagen en una máquina y súbela a tu registro.
