@@ -49,9 +49,13 @@ func (g *GitHub) runnersPath() string {
 	return "/orgs/" + g.Target + "/actions/runners"
 }
 
+// mark begins the name of every runner on GitHub. GitHub shows who ran a job by
+// the runner's name, and this is how the Testpilot badge knows it was us.
+const mark = "testpilot-"
+
 // Start registers a runner that is good for one job.
 func (g *GitHub) Start(ctx context.Context, name string, labels []string) (runner, error) {
-	body := map[string]any{"name": name, "runner_group_id": g.GroupID, "labels": labels, "work_folder": "_work"}
+	body := map[string]any{"name": mark + name, "runner_group_id": g.GroupID, "labels": labels, "work_folder": "_work"}
 	var out struct {
 		Runner struct {
 			ID int64 `json:"id"`
@@ -114,7 +118,7 @@ func (g *GitHub) job(ctx context.Context, rec record) (job, error) {
 			return job{}, err
 		}
 		for _, j := range out.Jobs {
-			if j.RunnerName == rec.Runner {
+			if j.RunnerName == mark+rec.Runner {
 				return j, nil
 			}
 		}
