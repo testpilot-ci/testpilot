@@ -10,8 +10,8 @@ kept=testpilot/kept:$TESTPILOT_NAME
 
 # Each slot has cores of its own, if there are enough.
 cpus=${CPUS:-4}
-args=(--network "${NETWORK:-testpilot}" --init --cpus "$cpus" --memory "${MEMORY:-8192}m" --pids-limit 8192 --log-driver none)
-mine=$(cores "$cpus") && args+=(--cpuset-cpus "$mine")
+args=(--network "${NETWORK:-testpilot}" --init --memory "${MEMORY:-8192}m" --pids-limit 8192 --log-driver none)
+if mine=$(cores "$cpus"); then args+=(--cpuset-cpus "$mine"); else args+=(--cpus "$cpus"); fi
 [ -z "${SHARE:-}" ] || args+=(-v "$SHARE:/share")
 
 # testpilot open wants a shell in a container that was kept.
