@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs one job in a throwaway macOS or Linux virtual machine on Apple silicon.
-# Settings are IMAGE, CPUS (4), MEMORY_MB (8192), TART_ARGS, those in lib.sh,
+# Settings are IMAGE, CPUS (4), MEMORY in MB (8192), TART_ARGS, those in lib.sh,
 # SHARE, a folder that jobs find at /Volumes/My Shared Files/share, and KEEP,
 # how many machines with failed jobs to keep.
 set -euo pipefail
@@ -16,9 +16,11 @@ trap 'tart stop "$vm" >/dev/null 2>&1 || true; tart delete "$vm" >/dev/null 2>&1
 trap 'exit 143' TERM INT
 
 tart clone "$IMAGE" "$vm"
-tart set "$vm" --cpu "${CPUS:-4}" --memory "${MEMORY_MB:-8192}"
+tart set "$vm" --cpu "${CPUS:-4}" --memory "${MEMORY:-8192}"
+# The disk is soon thrown away, so the host need not wait until its data is
+# safe, which is faster.
 # shellcheck disable=SC2086
-tart run --no-graphics ${SHARE:+--dir="share:$SHARE"} ${TART_ARGS:-} "$vm" >/dev/null &
+tart run --no-graphics --root-disk-opts=caching=cached,sync=none ${SHARE:+--dir="share:$SHARE"} ${TART_ARGS:-} "$vm" >/dev/null &
 pid=$!
 
 # Stop early if the machine does not start, rather than wait for its address.

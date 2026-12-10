@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs one job in a throwaway Linux container.
-# Settings are IMAGE, CPUS (2), MEMORY (4g), FIRST_CPU (0), NETWORK (testpilot),
+# Settings are IMAGE, CPUS (4), MEMORY in MB (8192), FIRST_CPU (0), NETWORK (testpilot),
 # DOCKER_ARGS, SHARE, a folder that jobs find at /share, and KEEP, how many
 # containers with failed jobs to keep.
 set -euo pipefail
@@ -9,8 +9,8 @@ set -euo pipefail
 kept=testpilot/kept:$TESTPILOT_NAME
 
 # Each slot has cores of its own, or shares them all if there are too few.
-cpus=${CPUS:-2}
-args=(--network "${NETWORK:-testpilot}" --init --cpus "$cpus" --memory "${MEMORY:-4g}" --pids-limit 8192 --log-driver none)
+cpus=${CPUS:-4}
+args=(--network "${NETWORK:-testpilot}" --init --cpus "$cpus" --memory "${MEMORY:-8192}m" --pids-limit 8192 --log-driver none)
 mine=$(cores "$cpus") && args+=(--cpuset-cpus "$mine")
 [ -z "${SHARE:-}" ] || args+=(-v "$SHARE:/share")
 

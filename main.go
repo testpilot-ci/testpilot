@@ -101,6 +101,9 @@ func runPool(files []string) error {
 	if err != nil {
 		return err
 	}
+	if err := checkRoom(cfg); err != nil {
+		return err
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	slog.Info("starting", "pool", cfg.Pool, "size", cfg.Size, "labels", cfg.Labels, "run", cfg.Run, "logs", cfg.LogDir)
@@ -118,6 +121,9 @@ func check(args []string) error {
 	}
 	cfg, svc, err := settingsFor("check", args)
 	if err != nil {
+		return err
+	}
+	if err := checkRoom(cfg); err != nil {
 		return err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)

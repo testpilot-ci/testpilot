@@ -101,7 +101,7 @@ jobs:
           SWITCH: testpilot
           SECURE_BOOT: 'off'
           CPUS: '2'
-          MEMORY_MB: '2048'
+          MEMORY: '2048'
           SSH_KEY: C:\hv\key
           GUEST_USER: runner
           GUEST_CMD: cat

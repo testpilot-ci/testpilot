@@ -3,7 +3,7 @@
 # DISK, which is deleted afterwards. Guests of the host's own ARCH run at full
 # speed, with KVM on Linux and HVF on a Mac, and others are emulated. On Linux,
 # FIRST_CPU gives each slot cores of its own, if there are enough.
-# Settings are DISK, ARCH (the host's), CPUS (4), FIRST_CPU, MEMORY (8G),
+# Settings are DISK, ARCH (the host's), CPUS (4), FIRST_CPU, MEMORY in MB (8192),
 # BASE_PORT (2200), DISK_IF (virtio), QEMU_BIN, QEMU_ARGS, those in lib.sh,
 # SHARE, a folder that jobs on Linux find at /share, KEEP, how many machines
 # with failed jobs to keep, and INSTANT (off), which starts Linux machines by
@@ -29,7 +29,7 @@ clone() { qemu-img create -q -f qcow2 -F qcow2 -b "$1" "$2"; }
 # reachable from the host, on 127.0.0.1.
 qemu_machine
 # shellcheck disable=SC2206
-machine+=(-smp "${CPUS:-4}" -m "${MEMORY:-8G}" -display none
+machine+=(-name testpilot,debug-threads=on -smp "${CPUS:-4}" -m "${MEMORY:-8192}M" -display none
   -nic "user,model=virtio-net-pci,hostfwd=tcp:$host:$port-:22" ${QEMU_ARGS:-})
 if [ -n "${SHARE:-}" ]; then
   machine+=(-virtfs "local,path=$SHARE,mount_tag=share,security_model=mapped-xattr")
@@ -37,6 +37,7 @@ if [ -n "${SHARE:-}" ]; then
 fi
 # A saved machine is only good for ones just like it, whatever their slot.
 like="$(uname -r) $DISK ${DISK_IF:-} ${machine[*]/$port/}"
+mine=
 if [ -n "${FIRST_CPU:-}" ] && mine=$(cores "${CPUS:-4}"); then machine=(taskset -c "$mine" "${machine[@]}"); fi
 # boot starts the machine on the disk $1. Most disks are soon thrown away, so
 # the host need not wait until their data is safe, which is much faster.
@@ -107,6 +108,15 @@ else
   qpid=$!
   guest_wait "$qpid"
 fi
+
+# Each of the guest's cores stays on one of the host's. Linux does not spread
+# work over cores set aside with isolcpus, so it would all end up on the first.
+i=0
+for core in ${mine//,/ }; do
+  thread=$(grep -ls "^CPU $i/" "/proc/$qpid/task/"*/comm || true)
+  [ -z "$thread" ] || taskset -cp "$core" "$(basename "${thread%/comm}")" >/dev/null
+  i=$((i + 1))
+done
 
 # testpilot try runs a command in a new machine.
 if [ "${1:-}" = try ]; then

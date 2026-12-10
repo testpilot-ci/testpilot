@@ -12,6 +12,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"maps"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -372,15 +373,44 @@ func TestTrim(t *testing.T) {
 }
 
 func TestParseSize(t *testing.T) {
-	for in, want := range map[string]int64{"0": 0, "100": 100, "512MB": 512 << 20, "10gb": 10 << 30} {
+	for in, want := range map[string]int64{"0": 0, "100": 100, "512MB": 512 << 20, "10gb": 10 << 30, "8G": 8 << 30} {
 		if got, err := parseSize(in); err != nil || got != want {
 			t.Errorf("parseSize(%q) = %v, %v, want %v", in, got, err, want)
 		}
 	}
-	for _, in := range []string{"-1", "lots", "MB", ""} {
+	for _, in := range []string{"-1", "lots", "MB", "B", "G", ""} {
 		if _, err := parseSize(in); err == nil {
 			t.Errorf("parseSize(%q) was accepted", in)
 		}
+	}
+}
+
+func TestCheckRoom(t *testing.T) {
+	total, _ := hostMemory()
+	if total < 1<<30 {
+		t.Fatalf("the host has %d bytes of memory", total)
+	}
+	t.Chdir(t.TempDir())
+	cfg := testConfig("")
+	cfg.LogDir, cfg.Size, cfg.Memory = ".", 2, total/4
+	if err := checkRoom(cfg); err != nil {
+		t.Errorf("a pool with half the memory got %v", err)
+	}
+
+	// Another pool has the other half.
+	l, err := net.Listen("unix", "other.sock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	go func() {
+		for c, err := l.Accept(); err == nil; c, err = l.Accept() {
+			json.NewEncoder(c).Encode([]slot{{Pool: "other", Memory: total / 2}})
+			c.Close()
+		}
+	}()
+	if err := checkRoom(cfg); err == nil {
+		t.Error("the pools may use all the memory")
 	}
 }
 

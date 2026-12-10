@@ -11,10 +11,16 @@ system, change RUN and its image, then restart it.
 
 Sharing a host
 
+CPUS and MEMORY are what each machine gets, and SIZE is how many run at
+once. A pool will not start if its machines, with those of the host's
+other pools, could use more than nine tenths of the memory. Give every
+pool the same LOG_DIR, as that is how they find each other.
+
 Give each qemu.sh pool its own BASE_PORT, and each docker.sh pool its
 own FIRST_CPU. On Linux, setting FIRST_CPU in a qemu.sh pool gives its
-machines cores of their own too. Apple allows two macOS machines at a
-time on one Mac.
+machines cores of their own too. Do so if the host sets cores aside with
+isolcpus, or each machine will use only one of them. Apple allows two
+macOS machines at a time on one Mac.
 
 Sharing files
 

@@ -18,6 +18,8 @@ type config struct {
 	Size      int
 	Labels    []string
 	Run       string
+	CPUs      int
+	Memory    int64
 	Boot      time.Duration
 	Timeout   time.Duration
 	TTL       time.Duration
@@ -49,6 +51,8 @@ var settings = []setting{
 	{"SIZE", "1", "number of runners to keep alive"},
 	{"LABELS", "", "runner labels, separated by commas, with self-hosted, the host and the pool added"},
 	{"RUN", "", "backend that boots one machine"},
+	{"CPUS", "4", "cores each machine gets"},
+	{"MEMORY", "8GB", "memory each machine gets"},
 	{"BOOT_TIMEOUT", "10m", "longest a machine may take to start, 0 for no limit"},
 	{"JOB_TIMEOUT", "6h", "longest a job may run"},
 	{"RUNNER_TTL", "0", "replace runners idle this long, 0 for never"},
@@ -79,6 +83,8 @@ func (e *env) config() config {
 		Size:      e.num("SIZE"),
 		Labels:    strings.FieldsFunc(e.str("LABELS"), func(r rune) bool { return r == ',' || r == ' ' }),
 		Run:       e.str("RUN"),
+		CPUs:      e.num("CPUS"),
+		Memory:    e.size("MEMORY"),
 		Boot:      e.dur("BOOT_TIMEOUT"),
 		Timeout:   e.dur("JOB_TIMEOUT"),
 		TTL:       e.dur("RUNNER_TTL"),
@@ -95,6 +101,8 @@ func (e *env) config() config {
 			cfg.Env = append(cfg.Env, k+"="+v)
 		}
 	}
+	// Backends get the memory in MB, whatever the settings say.
+	cfg.Env = append(cfg.Env, fmt.Sprint("CPUS=", cfg.CPUs), fmt.Sprint("MEMORY=", cfg.Memory>>20))
 	// A runner carries only the labels it is given.
 	// Workflows ask for self-hosted, and the host and pool names let a job
 	// pick one machine or pool.
@@ -113,6 +121,12 @@ func (e *env) config() config {
 
 	if cfg.Size < 1 {
 		e.fail("SIZE must be at least 1")
+	}
+	if cfg.CPUs < 1 {
+		e.fail("CPUS must be at least 1")
+	}
+	if cfg.Memory < 64<<20 {
+		e.fail("MEMORY must be at least 64MB")
 	}
 	if cfg.Timeout <= 0 {
 		e.fail("JOB_TIMEOUT must be longer than zero")
@@ -258,15 +272,14 @@ func (e *env) size(key string) int64 {
 	return n
 }
 
-// parseSize accepts a number of bytes, or of KB, MB, GB or TB.
+// parseSize accepts a number of bytes, or of KB, MB, GB or TB. The B can be
+// left out.
 func parseSize(s string) (int64, error) {
-	s, unit := strings.ToUpper(s), int64(1)
-	for i, u := range []string{"KB", "MB", "GB", "TB"} {
-		if n, ok := strings.CutSuffix(s, u); ok {
-			s, unit = n, 1<<(10*(i+1))
-		}
+	s, unit := strings.TrimSuffix(strings.ToUpper(s), "B"), int64(1)
+	if i := strings.IndexByte("KMGT", (s + " ")[max(0, len(s)-1)]); i >= 0 {
+		s, unit = s[:len(s)-1], 1<<(10*(i+1))
 	}
-	n, err := strconv.ParseUint(s, 10, 32)
+	n, err := strconv.ParseUint(s, 10, 40)
 	return int64(n) * unit, err
 }
 

@@ -11,10 +11,16 @@ un grupo a otro sistema, cambia RUN y su imagen, y reinícialo.
 
 Compartir una máquina
 
+CPUS y MEMORY son lo que recibe cada máquina virtual, y SIZE es cuántas
+funcionan a la vez. Un grupo no arranca si sus máquinas, junto con las de
+los otros grupos, podrían usar más de nueve décimas partes de la memoria.
+Da a todos los grupos el mismo LOG_DIR, pues así se encuentran.
+
 Da a cada grupo de qemu.sh su propio BASE_PORT, y a cada grupo de
 docker.sh su propio FIRST_CPU. En Linux, FIRST_CPU en un grupo de
-qemu.sh también da núcleos propios a sus máquinas. Apple permite dos
-máquinas macOS a la vez en un Mac.
+qemu.sh también da núcleos propios a sus máquinas. Hazlo si la máquina
+anfitriona aparta núcleos con isolcpus, o cada máquina usará solo uno de
+ellos. Apple permite dos máquinas macOS a la vez en un Mac.
 
 Compartir archivos
 
@@ -91,9 +97,9 @@ variables, además de tu configuración.
     TESTPILOT_SLOT   su puesto en el grupo, contando desde 0
 
 El runner termina cuando el programa sale. Tiene BOOT_TIMEOUT para
-imprimir Listening for Jobs, como hace el runner de GitHub. Si supera
-JOB_TIMEOUT, se le pide que pare y tiene dos minutos para limpiar. En
-Windows se cierra al instante.
+imprimir Listening for Jobs, como hace el runner de GitHub. Si una tarea
+supera JOB_TIMEOUT, se le pide que pare y tiene dos minutos para limpiar.
+En Windows se cierra al instante.
 
 Para registrar qué imagen usó, imprime una línea como esta.
 

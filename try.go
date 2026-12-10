@@ -33,6 +33,9 @@ func tryCommand(args []string) error {
 	if err := errors.Join(e.errs...); err != nil {
 		return err
 	}
+	if _, free := hostMemory(); free > 0 && cfg.Memory > free {
+		return errors.New("the host has too little memory free for another machine right now")
+	}
 	files, err := packFiles()
 	if err != nil {
 		return err

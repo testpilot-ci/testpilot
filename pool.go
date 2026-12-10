@@ -11,8 +11,8 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
-	"strings"
 	"sync"
 	"text/tabwriter"
 	"time"
@@ -43,6 +43,7 @@ type slot struct {
 	Since  time.Time `json:"since"`
 	Runner string    `json:"runner"`
 	Job    string    `json:"job"`
+	Memory int64     `json:"memory"` // in bytes
 }
 
 func newPool(cfg config, svc service) *pool {
@@ -52,7 +53,7 @@ func newPool(cfg config, svc service) *pool {
 }
 
 func (p *pool) set(n int, s slot) {
-	s.Pool, s.Slot = p.cfg.Pool, n
+	s.Pool, s.Slot, s.Memory = p.cfg.Pool, n, p.cfg.Memory
 	p.mu.Lock()
 	p.slots[n] = s
 	p.mu.Unlock()
@@ -138,6 +139,52 @@ func ask(path, word string) (net.Conn, []slot, error) {
 	return c, slots, nil
 }
 
+// running returns the slots of every pool with its logs in dir.
+func running(dir string) ([]slot, error) {
+	if dir == "" {
+		return nil, nil
+	}
+	paths, _ := filepath.Glob(filepath.Join(dir, "*.sock"))
+	var all []slot
+	for _, path := range paths {
+		c, slots, err := ask(path, "status")
+		if errors.Is(err, os.ErrPermission) {
+			return nil, err
+		} else if err != nil {
+			continue // it is no longer running
+		}
+		c.Close()
+		all = append(all, slots...)
+	}
+	return all, nil
+}
+
+// checkRoom fails if the pool's machines, with those of the host's other
+// pools, could use more memory than the host can spare, which is all but a
+// tenth. A host that runs out kills jobs.
+func checkRoom(cfg config) error {
+	total, _ := hostMemory()
+	spare := total - total/10
+	slots, err := running(cfg.LogDir)
+	if err != nil || total == 0 {
+		return err
+	}
+	if cores := runtime.NumCPU(); cfg.Size*cfg.CPUs > cores {
+		slog.Warn("this pool's machines want more cores than it has, and will slow each other down", "want", cfg.Size*cfg.CPUs, "have", cores)
+	}
+	var others int64
+	for _, s := range slots {
+		if s.Pool != cfg.Pool {
+			others += s.Memory
+		}
+	}
+	if want := int64(cfg.Size) * cfg.Memory; want+others > spare {
+		gb := func(n int64) string { return fmt.Sprintf("%.1f GB", float64(n)/(1<<30)) }
+		return fmt.Errorf("this pool may use %s of memory and the host's other pools %s, but the host can spare only %s, so lower SIZE or MEMORY", gb(want), gb(others), gb(spare))
+	}
+	return nil
+}
+
 func showStatus(files []string) error {
 	asJSON := len(files) > 0 && files[0] == "--json"
 	if asJSON {
@@ -148,40 +195,24 @@ func showStatus(files []string) error {
 		return err
 	}
 	dir := logDir(vars)
-	entries, err := os.ReadDir(dir)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
+	slots, err := running(dir)
+	if err != nil {
 		return err
 	}
-	w := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
-	found := false
-	for _, e := range entries {
-		name, ok := strings.CutSuffix(e.Name(), ".sock")
-		if !ok {
-			continue
-		}
-		c, slots, err := ask(socket(dir, name), "status")
-		if errors.Is(err, os.ErrPermission) {
-			return err
-		} else if err != nil {
-			continue // it is no longer running
-		}
-		c.Close()
-		if asJSON {
-			for _, s := range slots {
-				json.NewEncoder(os.Stdout).Encode(s)
-			}
-			continue
-		}
-		if !found {
-			fmt.Fprintln(w, "POOL\tSLOT\tSTATE\tFOR\tRUNNER\tJOB")
-			found = true
-		}
+	if asJSON {
 		for _, s := range slots {
-			fmt.Fprintf(w, "%s\t%d\t%s\t%s\t%s\t%s\n", s.Pool, s.Slot, s.State, time.Since(s.Since).Round(time.Second), s.Runner, s.Job)
+			json.NewEncoder(os.Stdout).Encode(s)
 		}
+		return nil
 	}
-	if !found && !asJSON {
+	if len(slots) == 0 {
 		fmt.Printf("No pools are running with their logs in %s.\n", dir)
+		return nil
+	}
+	w := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(w, "POOL\tSLOT\tSTATE\tFOR\tRUNNER\tJOB")
+	for _, s := range slots {
+		fmt.Fprintf(w, "%s\t%d\t%s\t%s\t%s\t%s\n", s.Pool, s.Slot, s.State, time.Since(s.Since).Round(time.Second), s.Runner, s.Job)
 	}
 	return w.Flush()
 }
