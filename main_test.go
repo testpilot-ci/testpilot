@@ -1,6 +1,7 @@
 package main
 
 import (
+	"archive/tar"
 	"cmp"
 	"crypto/rand"
 	"crypto/rsa"
@@ -9,6 +10,7 @@ import (
 	"encoding/pem"
 	"io"
 	"io/fs"
+	"log/slog"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -57,6 +59,8 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			{"id": 9, "runner_name": "testpilot-srv-a-linux-0-abc", "created_at": "2026-12-09T23:10:32Z", "started_at": "2026-12-09T23:15:36Z"}]}`)
 	case r.Method == "GET" && r.URL.Path == "/repos/acme/api/actions/jobs/9/logs":
 		io.WriteString(w, "2026-12-09T21:19:13.1Z setting up\n2026-12-09T21:19:14.1Z \x1b[31mwent\x07 wrong\x1b[0m\n2026-12-09T21:19:15.1Z ##[error]exit code 1\n2026-12-09T21:19:16.1Z cleaning up\n")
+	case r.Method == "GET" && r.URL.Path == runners+"/downloads":
+		io.WriteString(w, `[{"filename": "actions-runner-osx-x64-2.338.2.tar.gz"}]`)
 	case r.Method == "GET" && r.URL.Path == runners:
 		json.NewEncoder(w).Encode(map[string]any{"total_count": 7})
 	case r.Method == "DELETE" && strings.HasPrefix(r.URL.Path, runners+"/"):
@@ -460,8 +464,78 @@ func TestOpen(t *testing.T) {
 	}
 }
 
+// testpilot try sends the files that git knows or would add, and no others.
+func TestTry(t *testing.T) {
+	t.Chdir(t.TempDir())
+	run := writeScript(t, `cat > "$SENT"; echo "$1 $2 $GITHUB_APP_KEY$SERVICE_TOKEN" > tried; exit 7`, "")
+	os.WriteFile("p.env", []byte("POOL=linux\nLABELS=x\nRUN="+run+"\nSENT=sent.tar\nSERVICE_TOKEN=s3cret\n"), 0o600)
+	if err := tryCommand([]string{"p.env", "true"}); err == nil {
+		t.Error("tried a folder that is not in git")
+	}
+	os.Mkdir("sub", 0o700)
+	for name, text := range map[string]string{".gitignore": "*.env\nsent.tar\n", "sub/new": "hello", "gone": ""} {
+		os.WriteFile(name, []byte(text), 0o700)
+	}
+	for _, args := range [][]string{{"init", "-q"}, {"add", "gone"}} {
+		if err := exec.Command("git", args...).Run(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	os.Remove("gone")
+
+	f, err := packFiles()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.Remove(f.Name())
+	defer f.Close()
+	var names []string
+	for r := tar.NewReader(f); ; {
+		h, err := r.Next()
+		if err != nil {
+			break
+		}
+		names = append(names, h.Name)
+	}
+	if !slices.Equal(names, []string{".gitignore", "sub/new"}) {
+		t.Errorf("packed %q", names)
+	}
+
+	if runtime.GOOS == "windows" {
+		return // PowerShell cannot read such input
+	}
+	err = tryCommand([]string{"p.env", "make", "test"})
+	if exit, ok := err.(*exec.ExitError); !ok || exit.ExitCode() != 7 {
+		t.Errorf("got %v", err)
+	}
+	if got, _ := os.ReadFile("tried"); string(got) != "try cd && mkdir work && cd work && tar -xf - && (make test) \n" {
+		t.Errorf("the backend was run with %q", got)
+	}
+	if fi, err := os.Stat("sent.tar"); err != nil || fi.Size() == 0 {
+		t.Error("the backend got no files")
+	}
+}
+
+// GitHub turns old runners away, so there is a warning first, once a day.
+func TestWarnOld(t *testing.T) {
+	var logged strings.Builder
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logged, nil)))
+	defer slog.SetDefault(old)
+	newGitHub(t, &fakeGitHub{}).warnOld(t.Context(), "2.338.2")
+	if logged.Len() > 0 {
+		t.Errorf("warned of the newest runner, %s", &logged)
+	}
+	gh := newGitHub(t, &fakeGitHub{})
+	gh.warnOld(t.Context(), "2.330.0")
+	gh.warnOld(t.Context(), "2.330.0")
+	if strings.Count(logged.String(), "newest=2.338.2") != 1 {
+		t.Errorf("got %q", &logged)
+	}
+}
+
 func TestHelpTopics(t *testing.T) {
-	for _, topic := range []string{"testpilot", "setup", "backends", "services", "images", "labels", "logs", "security"} {
+	for _, topic := range []string{"testpilot", "setup", "badge", "agents", "backends", "services", "images", "labels", "logs", "security"} {
 		if _, err := helpFiles.ReadFile("help/" + topic + ".txt"); err != nil {
 			t.Errorf("help %s: %v", topic, err)
 		}

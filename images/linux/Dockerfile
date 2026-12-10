@@ -4,7 +4,8 @@
 #   docker build -t testpilot/runner-linux -f images/linux/Dockerfile images
 FROM ubuntu:24.04
 
-ARG RUNNER_VERSION=2.338.2
+# GitHub stops sending jobs to old runners, so get the newest.
+ARG RUNNER_VERSION
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates curl git jq sudo tar unzip zip xz-utils zstd \
@@ -14,7 +15,8 @@ RUN apt-get update \
 
 WORKDIR /home/runner/actions-runner
 RUN arch=$(dpkg --print-architecture | sed s/amd64/x64/) \
- && curl -fsSL "https://github.com/actions/runner/releases/download/v${RUNNER_VERSION}/actions-runner-linux-${arch}-${RUNNER_VERSION}.tar.gz" | tar xz \
+ && version=${RUNNER_VERSION:-$(curl -fsSLo /dev/null -w '%{url_effective}' https://github.com/actions/runner/releases/latest | sed 's/.*v//')} \
+ && curl -fsSL "https://github.com/actions/runner/releases/download/v${version}/actions-runner-linux-${arch}-${version}.tar.gz" | tar xz \
  && ./bin/installdependencies.sh \
  && chown -R runner:runner /home/runner
 

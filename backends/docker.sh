@@ -23,6 +23,14 @@ fi
 trap 'docker rm -f "$TESTPILOT_NAME" >/dev/null 2>&1 || true' EXIT
 trap 'exit 143' TERM INT
 
+# testpilot try runs a command in a new container.
+if [ "${1:-}" = try ]; then
+  # shellcheck disable=SC2086
+  docker run --name "$TESTPILOT_NAME" -i "${args[@]}" ${DOCKER_ARGS:-} --entrypoint sh "$IMAGE" -c "$2" <&0 &
+  wait $!
+  exit
+fi
+
 echo "::testpilot:: IMAGE_ID=$(docker image inspect -f '{{.Id}}' "$IMAGE" 2>/dev/null)"
 
 # shellcheck disable=SC2086

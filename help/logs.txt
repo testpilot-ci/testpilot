@@ -10,11 +10,15 @@ failed. For more, use jq.
     cat logs/*/runs.jsonl | jq -s 'group_by(.pool) | map({pool: .[0].pool, runs: length})'
     cat logs/*/runs.jsonl | jq -s 'group_by(.pool) | map({pool: .[0].pool, longest_wait: (map(.queue_ms) | max)})'
 
+This finds the flaky jobs, which both failed and passed on one commit.
+
+    cat logs/*/runs.jsonl | jq -s 'map(select(.job)) | group_by([.repository, .workflow, .job, .sha]) | map(select(map(.result) | contains(["Failed", "Succeeded"])) | .[0] | {repository, job, sha})'
+
 Dashboards
 
-Testpilot has no dashboard. Its records are lines of JSON, which most
-log tools can read. Run yours as Testpilot's user, as no one else can
-see the files.
+Testpilot has no dashboard. Its records are lines of JSON, as is what
+testpilot status --json prints, and most log tools can read them. Run
+yours as Testpilot's user, as no one else can see the files.
 
 The records
 
@@ -27,6 +31,7 @@ less obvious.
     job_ms     how long the job ran
     expired    whether it was replaced for sitting idle
     image_id   which build of the image it used
+    runner_version   which version of GitHub's runner it had
     kept       set if the machine of a failed job was kept
 
 The machine itself reports which job it ran, so treat the repository,

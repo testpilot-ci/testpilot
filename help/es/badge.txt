@@ -1,0 +1,26 @@
+Muestra que tus pruebas se ejecutan en Testpilot. Ambas opciones son
+para GitHub y solo cuentan las tareas de tus propios runners.
+
+En tu README
+
+Añade esta línea con tu repositorio y tu archivo de flujo de trabajo.
+Funciona con repositorios públicos.
+
+    [![Testpilot](https://badge.testpilot.ci/owner/repo/test.yml)](https://testpilot.ci)
+
+El punto sigue tu rama principal por sí solo.
+
+    green    verde, pasaron
+    yellow   amarillo, se están ejecutando
+    red      rojo, alguna falló
+    gray     gris, ninguna se ejecutó en Testpilot
+
+En tus pull requests
+
+Instala esta App para añadir una fila de Testpilot a las comprobaciones
+de cada commit.
+
+    https://github.com/apps/testpilot-ci
+
+GitHub avisa entonces a nuestro servidor cuando tus tareas empiezan y
+terminan, para que pueda añadir la fila. No puede ver tu código.

@@ -1,31 +1,5 @@
-You need a GitHub App, a machine and one pool. For GitLab,
-Forgejo or your own git service, start with testpilot help services.
-
-The GitHub App
-
-    1. Create an App in your organization's developer settings, with the
-       webhook off.
-    2. Give it the organization permission Self-hosted runners, read and
-       write. Add the repository permission Actions, read, to see how
-       long jobs wait and why they fail.
-    3. Generate a private key for each machine.
-    4. Install the App on your organization. The installation ID is at
-       the end of that page's address.
-    5. Create a runner group for private repositories only. Its ID is in
-       that page's address.
-
-On a personal account, GITHUB_TARGET is owner/repo, and the App needs
-the repository permission Administration, read and write, in place of
-Self-hosted runners.
-
-Put your details in host.env.
-
-    GITHUB_TARGET=my-org
-    GITHUB_APP_ID=123456
-    GITHUB_INSTALLATION_ID=12345678
-    GITHUB_APP_KEY=/etc/testpilot/app.pem
-    GITHUB_RUNNER_GROUP_ID=3
-    LOG_DIR=/var/lib/testpilot/logs
+Install Testpilot, connect it to GitHub, and start a pool. For GitLab,
+Forgejo or your own git service, see testpilot help services.
 
 Linux
 
@@ -39,9 +13,14 @@ Run these in the folder you downloaded.
     sudo cp deploy/testpilot@.service /etc/systemd/system/
     sudo nft -f deploy/testpilot.nft
 
-Put host.env and the key in /etc/testpilot, where only the testpilot
-user can read them. Copy a pool from deploy/pools into
-/etc/testpilot/pools. Then start it.
+Copy a pool from deploy/pools into /etc/testpilot/pools. Then connect
+GitHub, with the name of your organization.
+
+    cd /etc/testpilot
+    sudo testpilot setup github my-org
+    sudo chown testpilot host.env app.pem
+
+Start the pool.
 
     sudo systemctl enable --now testpilot@linux
     journalctl -fu testpilot@linux
@@ -59,8 +38,13 @@ Run these in the folder you downloaded.
     cp -r backends services /usr/local/opt/testpilot/
     cp deploy/testpilot.plist ~/Library/LaunchAgents/testpilot.macos.plist
 
-Put host.env and the key in /usr/local/etc/testpilot, and a pool in its
-pools folder. Then start it, and keep the Mac awake.
+Copy a pool from deploy/pools into /usr/local/etc/testpilot/pools. Then
+connect GitHub, with the name of your organization.
+
+    cd /usr/local/etc/testpilot
+    testpilot setup github my-org
+
+Start the pool, and keep the Mac awake.
 
     launchctl load -w ~/Library/LaunchAgents/testpilot.macos.plist
     sudo pmset -c sleep 0 disablesleep 1
@@ -70,12 +54,40 @@ Settings.
 
 Windows
 
-Turn on Hyper-V. Put testpilot.exe, the backends folder, host.env and a
-pools folder in C:\testpilot. Then start the pool whenever the PC does.
+Turn on Hyper-V. Put testpilot.exe, the backends folder and a pools
+folder in C:\testpilot. Then connect GitHub, with the name of your
+organization.
+
+    cd C:\testpilot
+    .\testpilot.exe setup github my-org
+
+Start the pool whenever the PC does.
 
     schtasks /create /tn testpilot-windows-hyperv /sc onstart /ru SYSTEM /tr "C:\testpilot\testpilot.exe run C:\testpilot\host.env C:\testpilot\pools\windows-hyperv.env"
 
 The Linux version also runs in WSL2 on Windows 11.
+
+Connecting GitHub
+
+testpilot setup github opens a page with one button. Press it, and
+GitHub makes an App that only you own. Install it on the page that
+follows, and host.env and app.pem appear in the folder you are in.
+
+On a personal account, use owner/repo in place of my-org. On a machine
+without a browser, connect from one that has it with this first.
+
+    ssh -L 8066:127.0.0.1:8066 my-server
+
+For more machines, copy host.env and app.pem to each one, and change
+the paths in host.env if they differ.
+
+Public repositories cannot use your runners until you allow them in
+your organization's runner groups.
+
+With GitHub Enterprise Server, make the App yourself, and fill in
+deploy/host.env.example. It needs read and write for Self-hosted
+runners on an organization, or Administration on a repository, and
+read for Actions.
 
 Your first job
 

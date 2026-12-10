@@ -78,8 +78,8 @@ despacio. Crea la imagen con ARCH, y pon el mismo ARCH en el grupo.
 Otros sistemas
 
 El runner de GitHub funciona en Linux, Windows y macOS. Para probar en
-otro sistema, como FreeBSD, ejecútalo en una máquina virtual dentro de
-una tarea de Linux.
+cualquier otro, como FreeBSD, usa testpilot try. Consulta testpilot help
+agents.
 
 Tu propio backend
 
@@ -104,3 +104,7 @@ Cuando quieras una terminal en ella, Testpilot ejecuta el backend con la
 palabra open y el mismo TESTPILOT_NAME.
 
     ::testpilot:: KEPT=yes
+
+Para testpilot try, se ejecuta con la palabra try y un comando. Debe
+ejecutarlo en el shell de una máquina nueva, pasarle la entrada estándar
+y terminar como termine el comando.

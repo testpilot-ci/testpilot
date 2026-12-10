@@ -57,6 +57,11 @@ jobs:
           grep -q '::testpilot:: IMAGE_ID=sha256:' <<<"$out"
           [ "$(tail -n 1 <<<"$out")" = 2 ]
 
+          # testpilot try passes the files in, and the command's failure out.
+          rc=0
+          out=$(tar -c README.md | DOCKER_ARGS= backends/docker.sh try 'mkdir work && cd work && tar -xf - && ls && exit 7') || rc=$?
+          [ "$out $rc" = "README.md 7" ]
+
           # The same holds where Testpilot may only use cores 1 and 3.
           out=$(TESTPILOT_SLOT=0 FIRST_CPU=1 taskset -c 1,3 backends/docker.sh)
           echo "$out"

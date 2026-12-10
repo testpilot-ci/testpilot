@@ -1,0 +1,25 @@
+Show that your tests run on Testpilot. Both of these are for GitHub, and
+count only jobs that ran on your own runners.
+
+In your README
+
+Add this line, with your own repository and workflow file. It works for
+public repositories.
+
+    [![Testpilot](https://badge.testpilot.ci/owner/repo/test.yml)](https://testpilot.ci)
+
+The dot follows your main branch by itself.
+
+    green    they passed
+    yellow   they are running
+    red      one failed
+    gray     none ran on Testpilot
+
+In your pull requests
+
+Install this App to add a Testpilot row to the checks of every commit.
+
+    https://github.com/apps/testpilot-ci
+
+GitHub then tells our server about your jobs as they start and end, so
+that it can add the row. It cannot see your code.

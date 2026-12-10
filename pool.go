@@ -35,8 +35,12 @@ type pool struct {
 
 // A slot is what one runner is doing, as testpilot status shows it.
 type slot struct {
-	Runner, State, Job string
-	Since              time.Time
+	Pool   string    `json:"pool"`
+	Slot   int       `json:"slot"`
+	State  string    `json:"state"`
+	Since  time.Time `json:"since"`
+	Runner string    `json:"runner"`
+	Job    string    `json:"job"`
 }
 
 func newPool(cfg config, svc service) *pool {
@@ -46,6 +50,7 @@ func newPool(cfg config, svc service) *pool {
 }
 
 func (p *pool) set(n int, s slot) {
+	s.Pool, s.Slot = p.cfg.Pool, n
 	p.mu.Lock()
 	p.slots[n] = s
 	p.mu.Unlock()
@@ -131,6 +136,10 @@ func ask(path, word string) (net.Conn, []slot, error) {
 }
 
 func showStatus(files []string) error {
+	asJSON := len(files) > 0 && files[0] == "--json"
+	if asJSON {
+		files = files[1:]
+	}
 	vars, err := readFiles(files)
 	if err != nil {
 		return err
@@ -154,15 +163,21 @@ func showStatus(files []string) error {
 			continue // it is no longer running
 		}
 		c.Close()
+		if asJSON {
+			for _, s := range slots {
+				json.NewEncoder(os.Stdout).Encode(s)
+			}
+			continue
+		}
 		if !found {
 			fmt.Fprintln(w, "POOL\tSLOT\tSTATE\tFOR\tRUNNER\tJOB")
 			found = true
 		}
-		for n, s := range slots {
-			fmt.Fprintf(w, "%s\t%d\t%s\t%s\t%s\t%s\n", name, n, s.State, time.Since(s.Since).Round(time.Second), s.Runner, s.Job)
+		for _, s := range slots {
+			fmt.Fprintf(w, "%s\t%d\t%s\t%s\t%s\t%s\n", s.Pool, s.Slot, s.State, time.Since(s.Since).Round(time.Second), s.Runner, s.Job)
 		}
 	}
-	if !found {
+	if !found && !asJSON {
 		fmt.Printf("No pools are running with their logs in %s.\n", dir)
 	}
 	return w.Flush()

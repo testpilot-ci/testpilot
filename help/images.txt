@@ -1,6 +1,10 @@
 An image is what every job starts from. Jobs get a copy of it, so it
 never changes.
 
+Rebuild yours once a month or so, with --no-cache if you use Docker.
+GitHub stops sending jobs to old runners, and Testpilot logs a warning
+when an image has one.
+
 Linux containers
 
     docker build -t testpilot/runner-linux -f images/linux/Dockerfile images
@@ -130,3 +134,10 @@ every night.
 
 Build only from your main branch, because what is in the image reaches
 every job.
+
+Caching
+
+GitHub's own cache works as it is, and all your machines share it. For a
+bigger one, use an action that keeps the cache in a storage bucket.
+
+Jobs you trust can also share a folder. See testpilot help backends.

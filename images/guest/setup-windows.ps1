@@ -3,8 +3,10 @@
 # public key.
 #
 #   powershell -ExecutionPolicy Bypass -File setup-windows.ps1 -PublicKey "ssh-ed25519 AAAA..."
-param([Parameter(Mandatory)][string]$PublicKey, [string]$Version = "2.338.2")
+param([Parameter(Mandatory)][string]$PublicKey, [string]$Version)
 $ErrorActionPreference = "Stop"
+# GitHub stops sending jobs to old runners, so get the newest.
+if (-not $Version) { $Version = (Invoke-RestMethod https://api.github.com/repos/actions/runner/releases/latest).tag_name.TrimStart("v") }
 $arch = if ($env:PROCESSOR_ARCHITECTURE -eq "ARM64") { "arm64" } else { "x64" }
 
 Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0

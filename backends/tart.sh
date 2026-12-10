@@ -32,6 +32,11 @@ if [ "${1:-}" = open ]; then
   guest -t || [ $? != 255 ] # which is when ssh itself fails
   exit
 fi
+# testpilot try runs a command in a new machine.
+if [ "${1:-}" = try ]; then
+  guest "$2"
+  exit
+fi
 
 rc=0
 guest_run || rc=$?

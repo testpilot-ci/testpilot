@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path"
 	"path/filepath"
@@ -41,6 +42,8 @@ func main() {
 
 	var err error
 	switch cmd {
+	case "setup":
+		err = setup(args)
 	case "run":
 		err = runPool(args)
 	case "check":
@@ -55,6 +58,8 @@ func main() {
 		err = openKept(args)
 	case "status":
 		err = showStatus(args)
+	case "try":
+		err = tryCommand(args)
 	case "drain":
 		err = drainPool(args)
 	case "help", "-h", "--help":
@@ -65,6 +70,10 @@ func main() {
 		fmt.Fprintf(os.Stderr, "testpilot has no command %q.\n\n", cmd)
 		help(nil)
 		os.Exit(2)
+	}
+	// A command the user ran has said for itself what went wrong.
+	if exit, ok := err.(*exec.ExitError); ok {
+		os.Exit(exit.ExitCode())
 	}
 	if err != nil {
 		for line := range strings.Lines(err.Error()) {

@@ -1,31 +1,5 @@
-Necesitas una GitHub App, una máquina y un grupo. Para GitLab,
-Forgejo o tu propio servicio git, empieza por testpilot help services.
-
-La GitHub App
-
-    1. Crea una App en los ajustes de desarrollador de tu organización, con
-       el webhook desactivado.
-    2. Dale el permiso de organización Self-hosted runners, de lectura y
-       escritura. Añade el permiso de repositorio Actions, de lectura, para
-       ver cuánto esperan las tareas y por qué fallan.
-    3. Genera una clave privada para cada máquina.
-    4. Instala la App en tu organización. El ID de instalación está al final
-       de la dirección de esa página.
-    5. Crea un grupo de runners solo para repositorios privados. Su ID está
-       en la dirección de esa página.
-
-En una cuenta personal, GITHUB_TARGET es owner/repo, y la App necesita
-el permiso de repositorio Administration, de lectura y escritura, en
-lugar de Self-hosted runners.
-
-Pon tus datos en host.env.
-
-    GITHUB_TARGET=my-org
-    GITHUB_APP_ID=123456
-    GITHUB_INSTALLATION_ID=12345678
-    GITHUB_APP_KEY=/etc/testpilot/app.pem
-    GITHUB_RUNNER_GROUP_ID=3
-    LOG_DIR=/var/lib/testpilot/logs
+Instala Testpilot, conéctalo a GitHub e inicia un grupo. Para GitLab,
+Forgejo o tu propio servicio git, mira testpilot help services.
 
 Linux
 
@@ -39,9 +13,14 @@ Ejecuta esto en la carpeta que descargaste.
     sudo cp deploy/testpilot@.service /etc/systemd/system/
     sudo nft -f deploy/testpilot.nft
 
-Pon host.env y la clave en /etc/testpilot, donde solo el usuario
-testpilot pueda leerlos. Copia un grupo de deploy/pools a
-/etc/testpilot/pools. Después, inícialo.
+Copia un grupo de deploy/pools a /etc/testpilot/pools. Después, conecta
+GitHub con el nombre de tu organización.
+
+    cd /etc/testpilot
+    sudo testpilot setup github my-org
+    sudo chown testpilot host.env app.pem
+
+Inicia el grupo.
 
     sudo systemctl enable --now testpilot@linux
     journalctl -fu testpilot@linux
@@ -59,8 +38,13 @@ Ejecuta esto en la carpeta que descargaste.
     cp -r backends services /usr/local/opt/testpilot/
     cp deploy/testpilot.plist ~/Library/LaunchAgents/testpilot.macos.plist
 
-Pon host.env y la clave en /usr/local/etc/testpilot, y un grupo en su
-carpeta pools. Después, inícialo y mantén el Mac despierto.
+Copia un grupo de deploy/pools a /usr/local/etc/testpilot/pools.
+Después, conecta GitHub con el nombre de tu organización.
+
+    cd /usr/local/etc/testpilot
+    testpilot setup github my-org
+
+Inicia el grupo y mantén el Mac despierto.
 
     launchctl load -w ~/Library/LaunchAgents/testpilot.macos.plist
     sudo pmset -c sleep 0 disablesleep 1
@@ -70,13 +54,40 @@ inicio de sesión automático en Ajustes del Sistema.
 
 Windows
 
-Activa Hyper-V. Pon testpilot.exe, la carpeta backends, host.env y una
-carpeta pools en C:\testpilot. Después, haz que el grupo se inicie con
-el PC.
+Activa Hyper-V. Pon testpilot.exe, la carpeta backends y una carpeta
+pools en C:\testpilot. Después, conecta GitHub con el nombre de tu
+organización.
+
+    cd C:\testpilot
+    .\testpilot.exe setup github my-org
+
+Haz que el grupo se inicie con el PC.
 
     schtasks /create /tn testpilot-windows-hyperv /sc onstart /ru SYSTEM /tr "C:\testpilot\testpilot.exe run C:\testpilot\host.env C:\testpilot\pools\windows-hyperv.env"
 
 La versión de Linux también funciona en WSL2 con Windows 11.
+
+Conectar GitHub
+
+testpilot setup github abre una página con un botón. Púlsalo y GitHub
+crea una App que es solo tuya. Instálala en la página siguiente, y
+host.env y app.pem aparecen en la carpeta en la que estás.
+
+En una cuenta personal, usa owner/repo en lugar de my-org. En una
+máquina sin navegador, conéctate antes con esto desde una que lo tenga.
+
+    ssh -L 8066:127.0.0.1:8066 my-server
+
+Para más máquinas, copia host.env y app.pem a cada una, y cambia las
+rutas de host.env si son distintas.
+
+Los repositorios públicos no pueden usar tus runners hasta que los
+permitas en los grupos de runners de tu organización.
+
+Con GitHub Enterprise Server, crea tú la App y rellena
+deploy/host.env.example. Necesita lectura y escritura en Self-hosted
+runners en una organización, o en Administration en un repositorio, y
+lectura en Actions.
 
 Tu primera tarea
 

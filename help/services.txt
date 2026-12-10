@@ -107,6 +107,10 @@ Testpilot runs it with one of these words.
             fail if it is busy, unless TESTPILOT_GONE says its machine
             no longer runs
     check   test the connection and print what it found
+    setup   optional, for testpilot setup my-script my-team. Make the
+            connection to the name that follows, and print the settings
+            it needs, one NAME=value to a line
 
-It has a minute, and should exit with an error if something goes wrong.
-Stopping a runner that is already gone is not an error.
+It has a minute, except for setup, and should exit with an error if
+something goes wrong. Stopping a runner that is already gone is not an
+error.

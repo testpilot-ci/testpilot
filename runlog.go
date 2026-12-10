@@ -60,6 +60,7 @@ type record struct {
 	TotalMS    int64    `json:"total_ms"`
 	Expired    bool     `json:"expired"`
 	Kept       string   `json:"kept,omitempty"` // set if the machine was kept
+	Version    string   `json:"runner_version,omitempty"`
 	Error      string   `json:"error,omitempty"`
 	Log        string   `json:"log,omitempty"`
 }
@@ -91,6 +92,8 @@ func (r *run) line(s string) {
 		return
 	}
 	switch {
+	case r.Version == "" && strings.HasPrefix(s, "Current runner version: '"):
+		r.Version = short(strings.Trim(s[len("Current runner version:"):], " '"))
 	case r.ready.IsZero() && strings.Contains(s, "Listening for Jobs"):
 		r.ready = now
 	case r.job.IsZero() && strings.Contains(s, "Running job:"):

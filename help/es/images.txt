@@ -1,6 +1,10 @@
 Cada tarea parte de una imagen. Recibe una copia, así que la imagen
 nunca cambia.
 
+Rehaz las tuyas más o menos cada mes, con --no-cache si usas Docker.
+GitHub deja de enviar tareas a los runners antiguos, y Testpilot avisa
+en su registro cuando una imagen tiene uno.
+
 Contenedores Linux
 
     docker build -t testpilot/runner-linux -f images/linux/Dockerfile images
@@ -133,3 +137,11 @@ la rehaga cada noche.
 
 Créala solo desde tu rama principal, porque lo que hay en la imagen
 llega a todas las tareas.
+
+Caché
+
+La caché de GitHub funciona tal cual, y la comparten todas tus máquinas.
+Si necesitas una más grande, usa una acción que la guarde en un bucket.
+
+Las tareas en las que confías también pueden compartir una carpeta.
+Consulta testpilot help backends.
