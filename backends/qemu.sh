@@ -20,6 +20,23 @@ state=${LOG_DIR:-logs}
 [[ $IMAGE = /* ]] || IMAGE=$PWD/$IMAGE
 kept=$state/kept/$POOL saved=$state/saved/$POOL
 
+# A runner stopped by force leaves its work folder behind, which can be as
+# large as the image. So a pool's machine has its folder in the pool's own,
+# with the mark of the backend that made it and of its QEMU. When the pool
+# starts, those of this pool whose backend is gone are removed, and a QEMU of
+# theirs that still runs is stopped. testpilot try and open keep theirs
+# elsewhere. Where others can write too, as in /tmp, a folder of the pool's
+# name that another user made is not ours to use.
+ours=${TMPDIR:-/tmp}/testpilot-qemu/$POOL
+own() { [ -O "$ours" ] && [ -O "${ours%/*}" ]; }
+if [ -n "${TESTPILOT_SWEEP:-}" ] && own; then
+  for old in "$ours"/*; do
+    left "$(cat "$old/made" 2>/dev/null)" || continue
+    ! runs "$(cat "$old/qemu" 2>/dev/null)" || kill "$mark_pid" 2>/dev/null || true
+    ! rm -rf "$old" || echo "removed the folder of ${old##*/}, which an earlier run of this pool left behind"
+  done
+fi
+
 host=127.0.0.1 port=$(( ${BASE_PORT:-2200} + TESTPILOT_SLOT ))
 # QEMU would not start on a port that is taken, and whatever has the port
 # would answer in the machine's place.
@@ -27,7 +44,15 @@ if (: < "/dev/tcp/$host/$port") 2>/dev/null; then
   echo "port $port is in use, so no machine can start on it. Give each qemu.sh pool a BASE_PORT of its own. A pool can try, open or check one thing at a time." >&2
   exit 1
 fi
-work=$(mktemp -d "${TMPDIR:-/tmp}/testpilot-qemu.XXXXXX")
+if [ -z "${1:-}" ]; then
+  mkdir -p "$ours"
+  own || { echo "$ours belongs to another user, so no machine is made in it" >&2; exit 1; }
+  work=$ours/$TESTPILOT_NAME
+  mkdir "$work"
+  mark > "$work/made"
+else
+  work=$(mktemp -d "${TMPDIR:-/tmp}/testpilot-qemu.XXXXXX")
+fi
 qpid=
 trap '[ -z "$qpid" ] || kill "$qpid" 2>/dev/null || true; wait || true; rm -rf "$work"; owned' EXIT
 trap 'exit 143' TERM INT
@@ -127,6 +152,7 @@ if [ "${INSTANT:-off}" = on ]; then
   clone "$saved/disk" "$work/disk"
   boot "$work/disk" -incoming "exec:cat '$saved/memory'" &
   qpid=$!
+  mark "$qpid" > "$work/qemu"
   spread
   # It answers within a second or so.
   patience=1 guest_wait "$qpid" || { rm -f "$saved/like"; exit 1; }
@@ -135,6 +161,7 @@ else
   clone "$IMAGE" "$work/disk"
   boot "$work/disk" &
   qpid=$!
+  mark "$qpid" > "$work/qemu"
   spread
   guest_wait "$qpid"
 fi

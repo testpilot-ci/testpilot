@@ -91,9 +91,10 @@ una máquina macOS mientras ejecuta menos de dos.
 Lo que queda atrás
 
 Un grupo detenido a la fuerza, como cuando el anfitrión se queda sin
-corriente, deja sus contenedores atrás. Con docker.sh, el grupo los
-elimina cuando vuelve a iniciarse, y lo dice. Solo elimina lo que creó
-él mismo, y nunca un contenedor de testpilot try u open.
+corriente, deja atrás sus contenedores y los discos de sus máquinas
+virtuales. Con docker.sh y qemu.sh, el grupo los elimina cuando vuelve a
+iniciarse, y lo dice. Solo elimina lo que creó él mismo, y nunca una
+máquina de testpilot try u open.
 
 Inicio instantáneo
 
