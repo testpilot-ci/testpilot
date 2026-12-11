@@ -11,6 +11,11 @@ It exits as the command does. Files that git ignores stay behind, and
 the folder itself is not changed. JOB_TIMEOUT is the longest it may
 take.
 
+The words after the pool file are one line for the machine's shell, as
+with ssh. Put the whole line in quotes to keep what is inside it.
+
+    testpilot try pools/linux.env 'make test && make lint'
+
 Telling an agent
 
 Put this where your agent looks for instructions, such as AGENTS.md.
