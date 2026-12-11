@@ -23,7 +23,7 @@ kept=$state/kept/$POOL saved=$state/saved/$POOL
 host=127.0.0.1 port=$(( ${BASE_PORT:-2200} + TESTPILOT_SLOT ))
 work=$(mktemp -d "${TMPDIR:-/tmp}/testpilot-qemu.XXXXXX")
 qpid=
-trap '[ -z "$qpid" ] || kill "$qpid" 2>/dev/null || true; wait || true; rm -rf "$work"' EXIT
+trap '[ -z "$qpid" ] || kill "$qpid" 2>/dev/null || true; wait || true; rm -rf "$work"; owned' EXIT
 trap 'exit 143' TERM INT
 
 clone() { qemu-img create -q -f qcow2 -F qcow2 -b "$1" "$2"; }
@@ -75,6 +75,7 @@ if [ "${1:-}" = open ]; then
   qpid=$!
   guest_wait "$qpid"
   guest -t || [ $? != 255 ] # which is when ssh itself fails
+  own=
   exit
 fi
 
@@ -134,6 +135,7 @@ fi
 
 # testpilot try runs a command in a new machine.
 if [ "${1:-}" = try ]; then
+  own=
   guest "$2"
   exit
 fi

@@ -78,16 +78,29 @@ func main() {
 		os.Exit(2)
 	}
 	// A command the user ran has said for itself what went wrong.
-	if exit, ok := err.(*exec.ExitError); ok {
-		os.Exit(exit.ExitCode())
-	}
-	if err != nil {
+	if _, ok := err.(*exec.ExitError); err != nil && !ok {
 		for line := range strings.Lines(err.Error()) {
 			fmt.Fprint(os.Stderr, "testpilot: ", line)
 		}
 		fmt.Fprintln(os.Stderr)
-		os.Exit(1)
 	}
+	os.Exit(status(cmd, err))
+}
+
+// status is what testpilot exits with. try and open pass on the status of
+// what ran in the machine. A failure of their own gets 125, as with timeout
+// and docker run, so that nobody takes it for a failed test.
+func status(cmd string, err error) int {
+	exit, ok := err.(*exec.ExitError)
+	switch {
+	case err == nil:
+		return 0
+	case ok:
+		return exit.ExitCode()
+	case cmd == "try" || cmd == "open":
+		return 125
+	}
+	return 1
 }
 
 // settingsFor reads the settings files a command was given.

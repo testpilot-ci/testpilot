@@ -62,7 +62,8 @@ the machines of failed jobs too, say how many in the pool's settings.
     KEEP=3
 
 testpilot open then starts a shell in a copy of one. Each copy has the
-files as the job left them, but not its running programs.
+files as the job left them, but not its running programs. If it cannot
+start the shell, it exits with 125, as testpilot try does.
 
     testpilot why host.env pools/linux.env
     testpilot open host.env pools/linux.env
@@ -121,4 +122,6 @@ you want a shell in it.
 
 For testpilot try, it is run with the word try and a command. It should
 run that in a new machine's shell, pass on standard input, and exit as
-the command does.
+the command does. If the machine does not start, for try or for open,
+it should exit with 125, so that its failure is not taken for the
+command's.

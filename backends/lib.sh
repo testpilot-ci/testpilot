@@ -5,6 +5,16 @@ SSH_KEY="${SSH_KEY:-$HOME/.ssh/testpilot}"
 GUEST_USER="${GUEST_USER:-runner}"
 GUEST_CMD="${GUEST_CMD:-start-runner}"
 
+# testpilot try and open pass on what a backend exits with, as the status of
+# what ran in the machine. A backend that fails before anything ran there
+# exits with 125, as docker run does, so that nobody takes its failure for a
+# failed test. It empties own once the status is the machine's to give, and
+# ends an EXIT trap of its own with owned.
+own=
+case ${1:-} in try | open) own=125 ;; esac
+owned() { [ -z "$own" ] || exit "$own"; }
+trap owned EXIT
+
 # Each guest is a fresh clone of our own image on a private address, so
 # there is no host key worth remembering. It runs untried code, so nothing
 # in your own ssh settings, such as a forwarded agent, may reach it.

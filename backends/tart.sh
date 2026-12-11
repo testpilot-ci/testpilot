@@ -13,7 +13,7 @@ vm=$TESTPILOT_NAME kept=kept-$TESTPILOT_NAME
 # testpilot open wants a shell in a copy of a machine that was kept.
 if [ "${1:-}" = open ]; then vm=open-$vm IMAGE=$kept; fi
 
-trap 'tart stop "$vm" >/dev/null 2>&1 || true; tart delete "$vm" >/dev/null 2>&1 || true' EXIT
+trap 'tart stop "$vm" >/dev/null 2>&1 || true; tart delete "$vm" >/dev/null 2>&1 || true; owned' EXIT
 trap 'exit 143' TERM INT
 
 tart clone "$IMAGE" "$vm"
@@ -33,10 +33,12 @@ port=22
 guest_wait "$pid"
 if [ "${1:-}" = open ]; then
   guest -t || [ $? != 255 ] # which is when ssh itself fails
+  own=
   exit
 fi
 # testpilot try runs a command in a new machine.
 if [ "${1:-}" = try ]; then
+  own=
   guest "$2"
   exit
 fi
