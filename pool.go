@@ -32,6 +32,12 @@ type pool struct {
 	mu    sync.Mutex
 	slots []slot
 
+	// calls holds a place for each call to the service that is in flight. A
+	// pool that starts or stops has one for every slot, and no service
+	// wants hundreds at once. GitHub turns away an App with more than 100,
+	// and a host may run many pools, so each makes 8.
+	calls chan struct{}
+
 	tidying sync.WaitGroup // after runners that are gone
 }
 
@@ -47,7 +53,7 @@ type slot struct {
 }
 
 func newPool(cfg config, svc service) *pool {
-	p := &pool{cfg: cfg, svc: svc, slots: make([]slot, cfg.Size)}
+	p := &pool{cfg: cfg, svc: svc, slots: make([]slot, cfg.Size), calls: make(chan struct{}, 8)}
 	p.draining, p.drain = context.WithCancel(context.Background())
 	return p
 }
@@ -63,6 +69,16 @@ func (p *pool) get() []slot {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return slices.Clone(p.slots)
+}
+
+// turn waits for a place in calls, which the caller gives back with done.
+func (p *pool) turn(ctx context.Context) (done func(), err error) {
+	select {
+	case p.calls <- struct{}{}:
+		return func() { <-p.calls }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 }
 
 // errRunning ends the error of a pool that has another of its name.

@@ -38,11 +38,18 @@ type fakeGitHub struct {
 	created int
 	deleted []string
 	busy    bool
+	slow    time.Duration // how long a call takes
+	flying  atomic.Int32  // calls in flight
+	most    int32         // the most there were at once
 }
 
 func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	flying := f.flying.Add(1)
+	defer f.flying.Add(-1)
+	time.Sleep(f.slow)
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.most = max(f.most, flying)
 	runners := "/orgs/acme/actions/runners"
 	switch {
 	case r.URL.Path == "/app/installations/42/access_tokens":
@@ -147,6 +154,27 @@ func TestOnce(t *testing.T) {
 	once(t, newPool(cfg, gh), "srv-a-linux-3-def", 3)
 	if fake.tokens != 1 {
 		t.Errorf("fetched %d installation tokens, want 1", fake.tokens)
+	}
+}
+
+// A pool that starts or stops does not send its service a call for every
+// slot at once.
+func TestCallLimit(t *testing.T) {
+	fake := &fakeGitHub{slow: 50 * time.Millisecond}
+	cfg := testConfig(writeScript(t, "exit 0", "exit 0"))
+	cfg.Size = 32
+	p := newPool(cfg, newGitHub(t, fake))
+	var wg sync.WaitGroup
+	for n := range cfg.Size {
+		wg.Go(func() { p.once(t.Context(), fmt.Sprint("slot-", n), n) })
+	}
+	wg.Wait()
+	p.tidying.Wait()
+	if fake.created != cfg.Size || len(fake.deleted) != cfg.Size {
+		t.Errorf("GitHub made %d runners and deleted %d, want %d of each", fake.created, len(fake.deleted), cfg.Size)
+	}
+	if fake.most < 2 || fake.most > 8 {
+		t.Errorf("%d calls were in flight at once, want up to 8", fake.most)
 	}
 }
 

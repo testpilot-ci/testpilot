@@ -62,7 +62,12 @@ func (p *pool) keepAlive(ctx context.Context, n int) {
 func (p *pool) once(ctx context.Context, name string, n int) error {
 	cfg, svc := p.cfg, p.svc
 	p.set(n, slot{State: "starting", Since: time.Now(), Runner: name})
+	done, err := p.turn(ctx)
+	if err != nil {
+		return err
+	}
 	reg, err := svc.Start(ctx, name, cfg.Labels)
+	done()
 	if err != nil {
 		return err
 	}
@@ -113,8 +118,15 @@ func (p *pool) once(ctx context.Context, name string, n int) error {
 	// The slot need not wait for this before it starts its next runner.
 	ctx = context.WithoutCancel(ctx)
 	p.tidying.Go(func() {
+		// It waits half a minute for its turn, and has as long again once
+		// the turn comes. Without a turn its calls fail at once.
 		ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		defer cancel()
+		if done, err := p.turn(ctx); err == nil {
+			defer done()
+			ctx, cancel = context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+			defer cancel()
+		}
 		reg.gone = true
 		// GitHub removes a runner once its job is done, so only the ones
 		// that never got that far need this. Other services leave it to us.
@@ -161,9 +173,13 @@ func (p *pool) retire(ctx context.Context, stop context.CancelCauseFunc, reg run
 		}
 	}
 	for ctx.Err() == nil && state() != "busy" {
-		if p.svc.Stop(ctx, reg) == nil {
-			stop(cause)
-			return
+		if done, err := p.turn(ctx); err == nil {
+			err = p.svc.Stop(ctx, reg)
+			done()
+			if err == nil {
+				stop(cause)
+				return
+			}
 		}
 		select {
 		case <-ctx.Done():

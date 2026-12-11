@@ -116,3 +116,9 @@ It has a minute for start and for stop, half a minute for check and for
 a stop with TESTPILOT_GONE, and no limit for setup. It should exit with
 an error if something goes wrong. Stopping a runner that is already gone
 is not an error.
+
+Busy services
+
+A pool makes at most 8 calls to its service at once, however many
+runners it keeps, and the rest wait for their turn. That goes for GitHub
+and for every script, whose time starts when its turn comes.
