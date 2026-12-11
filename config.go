@@ -64,6 +64,12 @@ var settings = []setting{
 	{"LOG_RETENTION", "30d", "delete run logs older than this, 0 to keep them"},
 }
 
+// durations are the settings that take a length of time, each with an
+// example. A bare number says nothing of its unit, so only 0 goes without one.
+var durations = map[string]string{
+	"BOOT_TIMEOUT": "10m", "JOB_TIMEOUT": "6h", "IDLE_TIMEOUT": "30m", "RETRY_DELAY": "30s", "LOG_RETENTION": "30d",
+}
+
 // poolName matches a name that is safe in a file's name and in a runner's.
 var poolName = regexp.MustCompile(`^[A-Za-z0-9_-]{1,32}$`)
 
@@ -267,11 +273,23 @@ func (e *env) num(key string) int {
 }
 
 func (e *env) dur(key string) time.Duration {
+	if !e.unit(key) {
+		return 0
+	}
 	d, err := parseDuration(e.str(key))
 	if err != nil {
 		e.fail("%s %v", key, err)
 	}
 	return d
+}
+
+// unit reports whether a duration has a unit or is 0, and fails if not.
+func (e *env) unit(key string) bool {
+	n, err := strconv.Atoi(e.vars[key])
+	if err == nil && n != 0 {
+		e.fail("%s needs a unit, such as %s", key, durations[key])
+	}
+	return err != nil || n == 0
 }
 
 func (e *env) size(key string) int64 {
@@ -293,12 +311,10 @@ func parseSize(s string) (int64, error) {
 	return int64(n) * unit, err
 }
 
-// parseDuration accepts Go durations such as 90s or 1h30m, a bare number of
-// milliseconds, or a number of days written as 30d.
+// parseDuration accepts Go durations such as 90s or 1h30m, and a number of
+// days written as 30d.
 func parseDuration(s string) (time.Duration, error) {
-	if ms, err := strconv.ParseInt(s, 10, 64); err == nil {
-		s = fmt.Sprint(ms, "ms")
-	} else if days, ok := strings.CutSuffix(s, "d"); ok {
+	if days, ok := strings.CutSuffix(s, "d"); ok {
 		if n, err := strconv.ParseInt(days, 10, 64); err == nil {
 			s = fmt.Sprint(n*24, "h")
 		}

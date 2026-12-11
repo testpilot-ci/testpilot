@@ -12,6 +12,7 @@ import (
 	"context"
 	"crypto/rand"
 	"embed"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -188,8 +189,12 @@ func showConfig(files []string) error {
 	if err != nil {
 		return err
 	}
+	e := env{vars: vars}
 	w := tabwriter.NewWriter(os.Stdout, 0, 4, 3, ' ', 0)
 	for _, s := range settings {
+		if durations[s.key] != "" {
+			e.unit(s.key)
+		}
 		v := vars[s.key]
 		switch {
 		case v == "" && s.def == "":
@@ -199,11 +204,14 @@ func showConfig(files []string) error {
 		}
 		fmt.Fprintf(w, "%s\t%s\t%s\n", s.key, v, s.about)
 	}
+	if e.errs != nil {
+		return errors.Join(e.errs...)
+	}
 	w.Flush()
 	fmt.Print(`
-Durations take Go syntax such as 90s or 1h30m, a plain number of
-milliseconds, or days written as 30d. Sizes are bytes, or have KB, MB, GB
-or TB after them. Variables that start with SERVICE_ are for the service
+Durations take Go syntax such as 90s or 1h30m, or days written as 30d. One
+with no unit is refused, unless it is 0. Sizes are bytes, or have KB, MB,
+GB or TB after them. Variables that start with SERVICE_ are for the service
 alone, and any other, such as IMAGE or CPUS, is passed to the backend. See
 testpilot help services and testpilot help backends.
 `)
