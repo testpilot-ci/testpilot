@@ -41,15 +41,36 @@ type fakeGitHub struct {
 	slow    time.Duration // how long a call takes
 	flying  atomic.Int32  // calls in flight
 	most    int32         // the most there were at once
+	seen    []string      // every call, in order
+	refuse  []refusal     // how the next calls are turned away, one for each
+}
+
+// A refusal is how GitHub turns a call away. It has had too many unless the
+// body says otherwise.
+type refusal struct {
+	status int // 403 or 429
+	header http.Header
+	body   string
 }
 
 func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	flying := f.flying.Add(1)
 	defer f.flying.Add(-1)
+	f.mu.Lock()
+	f.most = max(f.most, flying)
+	f.seen = append(f.seen, r.Method+" "+r.URL.Path)
+	if len(f.refuse) > 0 {
+		no := f.refuse[0]
+		f.refuse = f.refuse[1:]
+		f.mu.Unlock()
+		maps.Copy(w.Header(), no.header)
+		http.Error(w, cmp.Or(no.body, `{"message": "You have exceeded a secondary rate limit. Please wait a few minutes before you try again."}`), no.status)
+		return
+	}
+	f.mu.Unlock()
 	time.Sleep(f.slow)
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.most = max(f.most, flying)
 	runners := "/orgs/acme/actions/runners"
 	switch {
 	case r.URL.Path == "/app/installations/42/access_tokens":
@@ -175,6 +196,163 @@ func TestCallLimit(t *testing.T) {
 	}
 	if fake.most < 2 || fake.most > 8 {
 		t.Errorf("%d calls were in flight at once, want up to 8", fake.most)
+	}
+}
+
+// calls is how many calls GitHub has seen.
+func (f *fakeGitHub) calls() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.seen)
+}
+
+// GitHub says in several ways that it has had too many calls, and for how
+// long. Nothing is sent to it until then.
+func TestRest(t *testing.T) {
+	restFor = 500 * time.Millisecond
+	defer func() { restFor = time.Minute }()
+	var wg sync.WaitGroup
+	for name, no := range map[string]refusal{
+		"a 429 with Retry-After":   {status: 429, header: http.Header{"Retry-After": {"1"}}},
+		"a 403 with Retry-After":   {status: 403, header: http.Header{"Retry-After": {"1"}}, body: "slow down"},
+		"a spent hourly limit":     {status: 403, header: http.Header{"X-Ratelimit-Remaining": {"0"}}, body: "API rate limit exceeded"},
+		"a 429 that names no time": {status: 429, body: "slow down"},
+		"a 403 that names no time": {status: 403},
+	} {
+		fake := &fakeGitHub{refuse: []refusal{no}}
+		gh := newGitHub(t, fake)
+		wg.Go(func() {
+			start := time.Now()
+			if no.header.Get("X-Ratelimit-Remaining") != "" {
+				// The limit starts over at a whole second, one or two from now.
+				no.header.Set("X-Ratelimit-Reset", fmt.Sprint(start.Add(2*time.Second).Unix()))
+			}
+			if _, err := gh.Check(t.Context()); !errors.As(err, &resting{}) {
+				t.Errorf("%s gave %v", name, err)
+			}
+			if _, err := gh.Check(t.Context()); !errors.As(err, &resting{}) || fake.calls() != 1 {
+				t.Errorf("after %s the next call gave %v, and GitHub saw %d calls", name, err, fake.calls())
+			}
+			for gh.limit.check() != nil {
+				time.Sleep(10 * time.Millisecond)
+			}
+			if _, err := gh.Check(t.Context()); err != nil || time.Since(start) < 400*time.Millisecond {
+				t.Errorf("%s was followed by a call after %v, which gave %v", name, time.Since(start), err)
+			}
+		})
+	}
+	wg.Wait()
+
+	// A 403 for anything else is no reason to wait.
+	fake := &fakeGitHub{refuse: []refusal{{status: 403, body: "Resource not accessible by integration"}}}
+	gh := newGitHub(t, fake)
+	if _, err := gh.Check(t.Context()); err == nil || errors.As(err, &resting{}) {
+		t.Errorf("a 403 for want of a permission gave %v", err)
+	}
+	if _, err := gh.Check(t.Context()); err != nil {
+		t.Errorf("the call after it gave %v", err)
+	}
+}
+
+// A service that names no time is left alone for twice as long each time, and
+// a shorter rest does not end a longer one.
+func TestRestGrows(t *testing.T) {
+	left := func(l *limit, wait time.Duration) time.Duration {
+		return time.Until(l.rest(wait).(resting).until).Round(time.Minute)
+	}
+	var l limit
+	if d := left(&l, 0); d != time.Minute {
+		t.Errorf("the first rest is %v, want a minute", d)
+	}
+	// Calls that were in flight together count once.
+	if d := left(&l, 0); d != time.Minute {
+		t.Errorf("a second call turned away at the same time made it %v", d)
+	}
+	if d := left(&l, 20*time.Minute); d < 20*time.Minute || d > 22*time.Minute {
+		t.Errorf("a longer rest made it %v", d)
+	}
+	if d := left(&l, time.Second); d < 20*time.Minute {
+		t.Errorf("a shorter rest made it %v", d)
+	}
+	for _, want := range []time.Duration{2 * time.Minute, 4 * time.Minute, 8 * time.Minute, 16 * time.Minute, 32 * time.Minute, time.Hour, time.Hour} {
+		l.until = time.Time{}
+		if d := left(&l, 0); d < want || d > want+want/10+time.Minute {
+			t.Errorf("a rest after %d others is %v, want about %v", l.strikes-1, d, want)
+		}
+	}
+	l.until = time.Time{}
+	l.served()
+	if d := left(&l, 0); d != time.Minute {
+		t.Errorf("after an answer the rest is %v, want a minute", d)
+	}
+	if d := left(&limit{}, 3*time.Hour); d > 66*time.Minute {
+		t.Errorf("a rest of three hours is %v, want about an hour", d)
+	}
+}
+
+// Calls that wait for their turn when GitHub says stop are not sent.
+func TestRestStopsQueuedCalls(t *testing.T) {
+	fake := &fakeGitHub{slow: 100 * time.Millisecond}
+	gh := newGitHub(t, fake)
+	if _, err := gh.Check(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	fake.seen, fake.refuse = nil, []refusal{{status: 429, header: http.Header{"Retry-After": {"30"}}}}
+	cfg := testConfig(writeScript(t, "exit 0", "exit 0"))
+	cfg.Size = 32
+	p := newPool(cfg, gh)
+	var wg sync.WaitGroup
+	for n := range cfg.Size {
+		wg.Go(func() { p.once(t.Context(), fmt.Sprint("slot-", n), n) })
+	}
+	wg.Wait()
+	p.tidying.Wait()
+	if n := fake.calls(); n != 8 {
+		t.Errorf("GitHub saw %d calls, want only the 8 that were in flight when it said stop", n)
+	}
+}
+
+// A slot whose service has had too many calls waits, without a word about
+// its backend, and its pool can still be drained and stopped.
+func TestPoolRests(t *testing.T) {
+	var logged strings.Builder
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logged, nil)))
+	defer slog.SetDefault(old)
+	for _, how := range []string{"drained", "stopped"} {
+		fake := &fakeGitHub{refuse: []refusal{{status: 429, header: http.Header{"Retry-After": {"600"}}}}}
+		cfg := testConfig(writeScript(t, "exit 0", "exit 0"))
+		cfg.Retry = time.Millisecond
+		p := newPool(cfg, newGitHub(t, fake))
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan error)
+		go func() { done <- p.run(ctx) }()
+		for range 500 {
+			if slots := p.get(); slots[0].State == "waiting" && slots[3].State == "waiting" {
+				break
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		if state := p.get()[0].State; state != "waiting" {
+			t.Fatalf("a slot that GitHub turned away is %s", state)
+		}
+		if how == "drained" {
+			p.drain()
+		} else {
+			cancel()
+		}
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			t.Fatalf("the pool was not %s while GitHub rested", how)
+		}
+		cancel()
+		if fake.calls() != 1 {
+			t.Errorf("GitHub saw %d calls, want the one it turned away", fake.calls())
+		}
+	}
+	if strings.Contains(logged.String(), "runner failed") {
+		t.Errorf("a rest was logged as a runner that failed\n%s", &logged)
 	}
 }
 

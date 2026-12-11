@@ -122,3 +122,12 @@ Busy services
 A pool makes at most 8 calls to its service at once, however many
 runners it keeps, and the rest wait for their turn. That goes for GitHub
 and for every script, whose time starts when its turn comes.
+
+GitHub says so when it has had too many calls, with an answer of 403 or
+429. Testpilot then sends it nothing until the time it names. If it
+names none, that is a minute, and twice as long each time in a row, up
+to an hour. New runners wait, and testpilot status shows them as
+waiting. Jobs that are running go on. Other commands say how long GitHub
+wants, and stop.
+
+Each pool learns this for itself, from one call that GitHub turns away.

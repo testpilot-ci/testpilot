@@ -42,6 +42,7 @@ type GitHub struct {
 	token   string
 	expires time.Time
 	checked time.Time // when warnOld last looked
+	limit   limit
 }
 
 func (g *GitHub) runnersPath() string {
@@ -231,6 +232,9 @@ func (g *GitHub) jwt(now time.Time) (string, error) {
 }
 
 func (g *GitHub) do(ctx context.Context, method, path, auth string, body, out any) (int, error) {
+	if err := g.limit.check(); err != nil {
+		return 0, err
+	}
 	var r io.Reader
 	if body != nil {
 		b, err := json.Marshal(body)
@@ -259,8 +263,13 @@ func (g *GitHub) do(ctx context.Context, method, path, auth string, body, out an
 	defer resp.Body.Close()
 	if resp.StatusCode >= 300 {
 		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
-		return resp.StatusCode, fmt.Errorf("%s %s: %s: %s", method, path, resp.Status, bytes.TrimSpace(msg))
+		err := fmt.Errorf("%s %s: %s: %s", method, path, resp.Status, bytes.TrimSpace(msg))
+		if wait, ok := refused(resp, msg); ok {
+			err = fmt.Errorf("%w\n%w", g.limit.rest(wait), err)
+		}
+		return resp.StatusCode, err
 	}
+	g.limit.served()
 	// GitHub sends logs as text, and everything else as JSON.
 	if text, ok := out.(*string); ok {
 		b, err := io.ReadAll(resp.Body)
@@ -271,6 +280,26 @@ func (g *GitHub) do(ctx context.Context, method, path, auth string, body, out an
 		return resp.StatusCode, json.NewDecoder(resp.Body).Decode(out)
 	}
 	return resp.StatusCode, nil
+}
+
+// refused reports whether an answer says that GitHub has had too many calls,
+// and how long it asks to be left alone, which is 0 if it does not say. It
+// says so with a 429, or with a 403 that has one of these headers or speaks
+// of a rate limit, as
+// https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api
+// lays out.
+func refused(resp *http.Response, msg []byte) (time.Duration, bool) {
+	h := resp.Header
+	spent := h.Get("X-RateLimit-Remaining") == "0"
+	limited := resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusForbidden &&
+		(spent || h.Get("Retry-After") != "" || bytes.Contains(bytes.ToLower(msg), []byte("rate limit")))
+	if s, err := strconv.Atoi(h.Get("Retry-After")); err == nil {
+		return time.Duration(s) * time.Second, limited
+	}
+	if at, err := strconv.ParseInt(h.Get("X-RateLimit-Reset"), 10, 64); err == nil && spent {
+		return time.Until(time.Unix(at, 0)), limited
+	}
+	return 0, limited
 }
 
 // loadKey reads the App's private key. GitHub issues PKCS #1 keys, and PKCS #8

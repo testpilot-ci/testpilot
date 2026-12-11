@@ -5,10 +5,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
+	"math/rand/v2"
 	"os"
 	"os/exec"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -22,6 +25,72 @@ type service interface {
 	Stop(ctx context.Context, r runner) error
 	// Check proves the service can be reached, and says what it found.
 	Check(ctx context.Context) (string, error)
+}
+
+// A resting error is what a call gives while its service has had too many.
+// Either the service turned it away, or it was never sent.
+type resting struct{ until time.Time }
+
+func (r resting) Error() string {
+	return "the service has had too many calls, and takes none until " + r.until.Format(time.TimeOnly)
+}
+
+// restFor is how long a service is left alone when it does not say. GitHub
+// asks for a minute, and only the tests change it.
+var restFor = time.Minute
+
+// A limit keeps calls from a service that has had too many, which may ban a
+// program that carries on. No call waits for it. Each fails at once with a
+// resting error, and whoever would try again waits until then.
+type limit struct {
+	mu      sync.Mutex
+	until   time.Time // when the service takes calls again
+	strikes int       // times in a row that it did not say how long to wait
+}
+
+// check fails while the service is to be left alone.
+func (l *limit) check() error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if time.Now().Before(l.until) {
+		return resting{l.until}
+	}
+	return nil
+}
+
+// rest notes that the service turned a call away, and for how long. If it did
+// not say, that is a minute, and twice as long each time in a row. No rest is
+// longer than an hour, and a shorter one never ends a longer one.
+func (l *limit) rest(wait time.Duration) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	now := time.Now()
+	// Calls that were in flight together are turned away together, and
+	// count once.
+	first := !now.Before(l.until)
+	if wait <= 0 && first {
+		wait = restFor << min(l.strikes, 6)
+		l.strikes++
+	}
+	wait = min(wait, time.Hour)
+	if first {
+		// Pools that share a service do not all come back at once.
+		wait += rand.N(wait/10 + 1)
+	}
+	if until := now.Add(wait); until.After(l.until) {
+		if first || until.Sub(l.until) > time.Second {
+			slog.Warn("the service has had too many calls, and is left alone for a while", "until", until.Format(time.TimeOnly))
+		}
+		l.until = until
+	}
+	return resting{l.until}
+}
+
+// served notes that the service answered a call.
+func (l *limit) served() {
+	l.mu.Lock()
+	l.strikes = 0
+	l.mu.Unlock()
 }
 
 // A runner is one registration. Its key is whatever the machine needs to
