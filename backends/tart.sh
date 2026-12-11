@@ -7,6 +7,7 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/lib.sh"
 : "${IMAGE:?set IMAGE to a tart image}"
+key_check
 
 vm=$TESTPILOT_NAME kept=kept-$TESTPILOT_NAME
 # testpilot open wants a shell in a copy of a machine that was kept.

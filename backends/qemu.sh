@@ -12,6 +12,7 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/lib.sh"
 : "${DISK:?set DISK to a base qcow2 image}"
+key_check
 state=${LOG_DIR:-logs}
 [ "$state" != off ] || KEEP=0 INSTANT=off # they need somewhere to go
 [[ $state = /* ]] || state=$PWD/$state

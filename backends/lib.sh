@@ -12,6 +12,10 @@ ssh_opts=(-F /dev/null -i "$SSH_KEY" -o IdentitiesOnly=yes -o StrictHostKeyCheck
   -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=60
   -o ServerAliveInterval=30 -o BatchMode=yes)
 
+# key_check fails at once if SSH_KEY cannot be read. Without it the only sign
+# is a guest that never answers.
+key_check() { [ -r "$SSH_KEY" ] || { echo "SSH_KEY is $SSH_KEY, which cannot be read" >&2; return 1; }; }
+
 # cores prints a slot's own share of the cores, so that a job sees the right
 # count in nproc and slots do not crowd each other. They come in order from
 # the cores Testpilot may run on, starting at FIRST_CPU, and may have gaps in
