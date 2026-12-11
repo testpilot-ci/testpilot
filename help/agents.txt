@@ -11,6 +11,13 @@ It exits as the command does. Files that git ignores stay behind, and
 the folder itself is not changed. JOB_TIMEOUT is the longest it may
 take.
 
+When the failure is Testpilot's own, it exits with 125 and says why.
+That covers a host with no memory free, a machine that does not start,
+a folder that is not in git and a command that outlasts JOB_TIMEOUT. A
+command that exits with 125 itself looks the same. Few do, and those
+that do, such as timeout and docker run, also mean that nothing was
+tested.
+
 The words after the pool file are one line for the machine's shell, as
 with ssh. Put the whole line in quotes to keep what is inside it.
 
@@ -20,7 +27,8 @@ Telling an agent
 
 Put this where your agent looks for instructions, such as AGENTS.md.
 
-    Before you push, run testpilot try pools/linux.env make test.
+    Before you push, run testpilot try pools/linux.env make test. An
+    exit status of 125 means the test could not run, not that it failed.
 
 Many at once
 

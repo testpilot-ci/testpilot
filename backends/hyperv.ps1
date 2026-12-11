@@ -4,7 +4,7 @@
 # Settings are DISK, CPUS (4), MEMORY in MB (8192), SWITCH (Default Switch),
 # SECURE_BOOT (on), SSH_KEY, GUEST_USER (runner) and GUEST_CMD (start-runner).
 $ErrorActionPreference = 'Stop'
-if ($args[0]) { throw "hyperv.ps1 has no $($args[0])" }
+if ($args[0]) { [Console]::Error.WriteLine("hyperv.ps1 has no $($args[0])"); exit 125 }
 function setting($name, $default) { $v = [Environment]::GetEnvironmentVariable($name); if ($v) { $v } else { $default } }
 
 $disk = setting DISK $null

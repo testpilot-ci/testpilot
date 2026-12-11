@@ -10,6 +10,13 @@ setup. No hace falta conectar GitHub.
 Termina igual que el comando. Los archivos que git ignora no se envían,
 y la carpeta no cambia. JOB_TIMEOUT es lo máximo que puede tardar.
 
+Cuando el fallo es de Testpilot, termina con 125 y dice por qué. Es el
+caso de un anfitrión sin memoria libre, una máquina que no arranca, una
+carpeta que no está en git y un comando que supera JOB_TIMEOUT. Un
+comando que termina con 125 por su cuenta se ve igual. Pocos lo hacen,
+y los que lo hacen, como timeout y docker run, también quieren decir
+que no se probó nada.
+
 Las palabras tras el archivo del pool son una sola línea para el shell
 de la máquina, como con ssh. Pon toda la línea entre comillas para
 conservar lo que lleva dentro.
@@ -21,7 +28,8 @@ Decírselo a un agente
 Pon esto, en el idioma que quieras, donde tu agente busque
 instrucciones, como AGENTS.md.
 
-    Before you push, run testpilot try pools/linux.env make test.
+    Before you push, run testpilot try pools/linux.env make test. An
+    exit status of 125 means the test could not run, not that it failed.
 
 Muchos a la vez
 

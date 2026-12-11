@@ -826,8 +826,15 @@ func TestTry(t *testing.T) {
 	t.Chdir(t.TempDir())
 	run := writeScript(t, `cat > "$SENT"; echo "$1 $2 $GITHUB_APP_KEY$SERVICE_TOKEN" > tried; exit 7`, "")
 	os.WriteFile("p.env", []byte("POOL=linux\nLABELS=x\nMEMORY=64MB\nRUN="+run+"\nSENT=sent.tar\nSERVICE_TOKEN=s3cret\n"), 0o600)
-	if err := tryCommand([]string{"p.env", "true"}); err == nil {
+	err := tryCommand([]string{"p.env", "true"})
+	if err == nil {
 		t.Error("tried a folder that is not in git")
+	}
+	// Only try and open pass a status on, so only they keep 125 for their own.
+	for cmd, want := range map[string]int{"try": 125, "open": 125, "check": 1} {
+		if got := status(cmd, err); got != want {
+			t.Errorf("testpilot %s ends its own failure with %d, want %d", cmd, got, want)
+		}
 	}
 	os.Mkdir("sub", 0o700)
 	for name, text := range map[string]string{".gitignore": "*.env\nsent.tar\n", "sub/new": "hello", "gone": ""} {
@@ -861,15 +868,47 @@ func TestTry(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		return // PowerShell cannot read such input
 	}
-	err = tryCommand([]string{"p.env", "make", "test"})
-	if exit, ok := err.(*exec.ExitError); !ok || exit.ExitCode() != 7 {
-		t.Errorf("got %v", err)
+	if got := status("try", tryCommand([]string{"p.env", "make", "test"})); got != 7 {
+		t.Errorf("a command that exits with 7 gave %d", got)
 	}
 	if got, _ := os.ReadFile("tried"); string(got) != "try cd && mkdir work && cd work && tar -xf - && (make test) \n" {
 		t.Errorf("the backend was run with %q", got)
 	}
 	if fi, err := os.Stat("sent.tar"); err != nil || fi.Size() == 0 {
 		t.Error("the backend got no files")
+	}
+}
+
+// A backend exits as the command does, or with 125 if the machine never ran
+// it. Here tart starts a machine unless its image is none, and ssh fails with
+// 7 once the guest has answered.
+func TestTryStatus(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the backends need bash")
+	}
+	bin := t.TempDir()
+	os.WriteFile(filepath.Join(bin, "tart"), []byte("#!/bin/sh\ncase $1 in clone) [ $2 != none ] ;; ip) echo 127.0.0.1 ;; run) exec sleep 5 ;; esac\n"), 0o755)
+	os.WriteFile(filepath.Join(bin, "ssh"), []byte("#!/bin/sh\ncase $* in *'exit 0') ;; *) exit 7 ;; esac\n"), 0o755)
+	os.WriteFile(filepath.Join(bin, "key"), nil, 0o600)
+	env := []string{"PATH=" + bin + string(os.PathListSeparator) + os.Getenv("PATH"), "HOME=" + bin, "SSH_KEY=" + filepath.Join(bin, "key"), "TESTPILOT_NAME=srv-a-macos-1-abc"}
+	for image, want := range map[string]int{"macos": 7, "none": 125} {
+		cmd := exec.Command("bash", "backends/tart.sh", "try", "make test")
+		cmd.Env = append(env, "IMAGE="+image)
+		cmd.Run()
+		if got := cmd.ProcessState.ExitCode(); got != want {
+			t.Errorf("tart.sh with the image %s gave %d, want %d", image, got, want)
+		}
+	}
+	// With no settings, no backend gets as far as a machine.
+	for _, name := range []string{"docker.sh", "qemu.sh", "tart.sh"} {
+		for word, want := range map[string]int{"try": 125, "open": 125, "": 1} {
+			cmd := exec.Command("bash", "backends/"+name, word)
+			cmd.Env = env[:2]
+			cmd.Run()
+			if got := cmd.ProcessState.ExitCode(); got != want {
+				t.Errorf("%s %s with no settings gave %d, want %d", name, word, got, want)
+			}
+		}
 	}
 }
 

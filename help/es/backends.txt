@@ -65,7 +65,8 @@ configuración del grupo.
 
 Después, testpilot open abre una terminal en una copia de una de ellas.
 Cada copia tiene los archivos tal como los dejó la tarea, pero no sus
-programas en marcha.
+programas en marcha. Si no puede abrir la terminal, termina con 125,
+como testpilot try.
 
     testpilot why host.env pools/linux.env
     testpilot open host.env pools/linux.env
@@ -127,4 +128,6 @@ palabra open y el mismo TESTPILOT_NAME.
 
 Para testpilot try, se ejecuta con la palabra try y un comando. Debe
 ejecutarlo en el shell de una máquina nueva, pasarle la entrada estándar
-y terminar como termine el comando.
+y terminar como termine el comando. Si la máquina no arranca, con try o
+con open, debe terminar con 125, para que su fallo no se tome por el del
+comando.
