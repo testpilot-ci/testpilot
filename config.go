@@ -131,6 +131,9 @@ func (e *env) config() config {
 	if cfg.Timeout <= 0 {
 		e.fail("JOB_TIMEOUT must be longer than zero")
 	}
+	if cfg.Retry <= 0 {
+		e.fail("RETRY_DELAY must be longer than zero")
+	}
 	if cfg.Run != "" {
 		if err := findProgram(cfg.Run); err != nil {
 			e.fail("RUN cannot be started (%v)", err)
