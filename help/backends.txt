@@ -69,7 +69,7 @@ files as the job left them, but not its running programs.
 
 Run these as Testpilot's own user. A machine that is kept may hold the
 job's secrets, and takes up disk space until newer ones replace it. With
-qemu.sh, a new DISK makes the old ones useless. hyperv.ps1 keeps none.
+qemu.sh, a new IMAGE makes the old ones useless. hyperv.ps1 keeps none.
 A Mac can open a macOS machine only while it runs fewer than two.
 
 Instant start
@@ -79,7 +79,7 @@ saved one.
 
     INSTANT=on
 
-The pool saves a machine in LOG_DIR the first time, and again when DISK
+The pool saves a machine in LOG_DIR the first time, and again when IMAGE
 changes. The image must be Linux, of the host's own kind, with python3
 and a user who can use sudo. Those from build-qemu.sh are.
 

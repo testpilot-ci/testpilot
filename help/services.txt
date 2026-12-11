@@ -61,7 +61,7 @@ Build an image with Forgejo's runner.
 Then use it in a pool.
 
     RUN=/opt/testpilot/backends/qemu.sh
-    DISK=/var/lib/testpilot/images/forgejo.qcow2
+    IMAGE=/var/lib/testpilot/images/forgejo.qcow2
     SSH_KEY=/etc/testpilot/vm_key
     GUEST_CMD=start-forgejo
     BASE_PORT=2500

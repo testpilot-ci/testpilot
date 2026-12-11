@@ -1,14 +1,14 @@
 # Runs one job in a Hyper-V virtual machine booted from a differencing disk
-# on DISK, which is deleted afterwards. The guest is reached over SSH, like
+# on IMAGE, which is deleted afterwards. The guest is reached over SSH, like
 # the other virtual machine backends.
-# Settings are DISK, CPUS (4), MEMORY in MB (8192), SWITCH (Default Switch),
+# Settings are IMAGE, CPUS (4), MEMORY in MB (8192), SWITCH (Default Switch),
 # SECURE_BOOT (on), SSH_KEY, GUEST_USER (runner) and GUEST_CMD (start-runner).
 $ErrorActionPreference = 'Stop'
 if ($args[0]) { throw "hyperv.ps1 has no $($args[0])" }
 function setting($name, $default) { $v = [Environment]::GetEnvironmentVariable($name); if ($v) { $v } else { $default } }
 
-$disk = setting DISK $null
-if (-not $disk) { throw 'set DISK to a .vhdx runner image' }
+$image = setting IMAGE $null
+if (-not $image) { throw 'set IMAGE to a .vhdx runner image' }
 $name = $env:TESTPILOT_NAME
 $key = setting SSH_KEY "$HOME\.ssh\testpilot"
 $user = setting GUEST_USER runner
@@ -25,7 +25,7 @@ Get-VM | Where-Object { $_.Name -match $slot } | ForEach-Object {
 }
 
 try {
-  New-VHD -Path $vhd -ParentPath $disk -Differencing | Out-Null
+  New-VHD -Path $vhd -ParentPath $image -Differencing | Out-Null
   New-VM -Name $name -Generation 2 -VHDPath $vhd -SwitchName (setting SWITCH 'Default Switch') -MemoryStartupBytes ([int64](setting MEMORY 8192) * 1MB) | Out-Null
   Set-VM -Name $name -ProcessorCount (setting CPUS 4) -AutomaticCheckpointsEnabled $false
   if ((setting SECURE_BOOT on) -eq 'off') { Set-VMFirmware -VMName $name -EnableSecureBoot Off }
