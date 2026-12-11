@@ -6,8 +6,9 @@ GUEST_USER="${GUEST_USER:-runner}"
 GUEST_CMD="${GUEST_CMD:-start-runner}"
 
 # Each guest is a fresh clone of our own image on a private address, so
-# there is no host key worth remembering.
-ssh_opts=(-i "$SSH_KEY" -o IdentitiesOnly=yes -o StrictHostKeyChecking=no
+# there is no host key worth remembering. It runs untried code, so nothing
+# in your own ssh settings, such as a forwarded agent, may reach it.
+ssh_opts=(-F /dev/null -i "$SSH_KEY" -o IdentitiesOnly=yes -o StrictHostKeyChecking=no
   -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=60
   -o ServerAliveInterval=30 -o BatchMode=yes)
 

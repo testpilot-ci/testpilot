@@ -32,8 +32,9 @@ try {
 
   # Wait for an address and for sshd, then run one job.
   # Testpilot stops a guest that takes longer than BOOT_TIMEOUT.
-  # The runner configuration goes over standard input.
-  $ssh = '-i', $key, '-o', 'IdentitiesOnly=yes', '-o', 'StrictHostKeyChecking=no', '-o', 'UserKnownHostsFile=NUL',
+  # The runner configuration goes over standard input. Your own ssh settings
+  # are left out, so that nothing in them reaches a guest.
+  $ssh = '-F', 'NUL', '-i', $key, '-o', 'IdentitiesOnly=yes', '-o', 'StrictHostKeyChecking=no', '-o', 'UserKnownHostsFile=NUL',
          '-o', 'LogLevel=ERROR', '-o', 'ConnectTimeout=5', '-o', 'ServerAliveInterval=30', '-o', 'BatchMode=yes'
   while ($true) {
     $ip = (Get-VMNetworkAdapter -VMName $name).IPAddresses | Where-Object { $_ -match '^\d+\.\d+\.\d+\.\d+$' } | Select-Object -First 1
