@@ -431,8 +431,8 @@ func TestParseDuration(t *testing.T) {
 }
 
 func TestLoadReportsEveryProblem(t *testing.T) {
-	_, _, err := load(map[string]string{"SIZE": "0", "LOG_DIR": "off"})
-	for _, want := range []string{"POOL is not set", "RUN is not set", "GITHUB_APP_KEY is not set", "SIZE must be at least 1"} {
+	_, _, err := load(map[string]string{"SIZE": "0", "RETRY_DELAY": "0", "LOG_DIR": "off"})
+	for _, want := range []string{"POOL is not set", "RUN is not set", "GITHUB_APP_KEY is not set", "SIZE must be at least 1", "RETRY_DELAY must be longer than zero"} {
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("error %v lacks %q", err, want)
 		}
