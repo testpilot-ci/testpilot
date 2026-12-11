@@ -30,6 +30,9 @@ Two more settings keep pools out of each other's way.
     BASE_PORT   for qemu.sh, the first network port a pool uses
     FIRST_CPU   on Linux, the first of the cores a pool keeps to
 
+A pool takes a port for each of its machines and one more, counting up
+from BASE_PORT. qemu.sh starts no machine on a port that is in use.
+
 On a host that sets cores aside with isolcpus, always set FIRST_CPU, or
 each virtual machine will use only one core.
 
