@@ -6,7 +6,6 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"os"
 	"regexp"
@@ -199,12 +198,15 @@ func backend(ctx context.Context, cfg config, name, key string, slot int, onLine
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		sc := bufio.NewScanner(pr)
-		sc.Buffer(nil, 1<<20)
-		for sc.Scan() {
-			onLine(printable(sc.Text()))
+		// A line longer than this arrives in pieces.
+		br := bufio.NewReaderSize(pr, 1<<20)
+		for {
+			line, _, err := br.ReadLine()
+			if err != nil {
+				return
+			}
+			onLine(printable(string(line)))
 		}
-		io.Copy(io.Discard, pr)
 	}()
 
 	err = cmd.Run()
