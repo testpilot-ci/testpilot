@@ -1342,3 +1342,18 @@ func TestCloud(t *testing.T) {
 		t.Errorf("the program was given %q", got)
 	}
 }
+
+// Forgejo answers not found when Actions is off for a repository, and the
+// script says what to look at.
+func TestForgejoNotFound(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the scripts need bash")
+	}
+	srv := httptest.NewServer(http.NotFoundHandler())
+	defer srv.Close()
+	s := script{path: "services/forgejo.sh", env: []string{"SERVICE_URL=" + srv.URL, "SERVICE_TOKEN=s3cret", "SERVICE_SCOPE=repos/acme/api"}}
+	_, err := s.Check(t.Context())
+	if err == nil || !strings.Contains(err.Error(), "Actions is turned on") || !strings.Contains(err.Error(), "repos/acme/api") {
+		t.Errorf("check gave %v", err)
+	}
+}
