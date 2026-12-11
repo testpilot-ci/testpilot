@@ -65,6 +65,8 @@ func main() {
 		err = drainPool(args)
 	case "remove":
 		err = remove(args, os.Stdin, os.Stdout)
+	case "cloud":
+		err = cloud(args)
 	case "help", "-h", "--help":
 		err = help(args)
 	case "version", "--version":
@@ -275,4 +277,16 @@ func help(args []string) error {
 	}
 	os.Stdout.Write(b)
 	return nil
+}
+
+// cloud hands the rest of the line to Testpilot Cloud, a program of its own,
+// as git does with a command it does not have itself.
+func cloud(args []string) error {
+	path, err := exec.LookPath("testpilot-cloud")
+	if err != nil {
+		return fmt.Errorf("testpilot cloud needs Testpilot Cloud, which is not on this computer")
+	}
+	cmd := exec.Command(path, args...)
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+	return cmd.Run()
 }
