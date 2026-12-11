@@ -10,6 +10,7 @@ package main
 import (
 	"cmp"
 	"context"
+	"crypto/rand"
 	"embed"
 	"fmt"
 	"log/slog"
@@ -156,7 +157,7 @@ func bootOne(cfg config, svc service) error {
 	defer stop()
 	ctx, cancel := context.WithTimeout(ctx, cmp.Or(cfg.Boot, cfg.Timeout))
 	defer cancel()
-	name := fmt.Sprintf("%s-%s-%d-check", cfg.Host, cfg.Pool, cfg.Size)
+	name := fmt.Sprintf("%s-%s-%d-%s", cfg.Host, cfg.Pool, cfg.Size, strings.ToLower(rand.Text()[:6]))
 	reg, err := svc.Start(ctx, name, []string{"self-hosted", "testpilot-check"})
 	if err != nil {
 		return err
