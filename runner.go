@@ -206,7 +206,13 @@ func backend(ctx context.Context, cfg config, name, key string, slot int, onLine
 	err = cmd.Run()
 	killGroup(cmd)
 	pw.Close()
-	<-done
+	// A process that left the group can hold the output open for good.
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		pr.Close()
+		<-done
+	}
 	return err
 }
 
