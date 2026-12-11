@@ -15,6 +15,8 @@ here=$(cd "$(dirname "$0")" && pwd)
 state=${LOG_DIR:-logs}
 [ "$state" != off ] || KEEP=0 INSTANT=off # they need somewhere to go
 [[ $state = /* ]] || state=$PWD/$state
+# A clone finds its disk from the folder it is in, which is not this one.
+[[ $DISK = /* ]] || DISK=$PWD/$DISK
 kept=$state/kept/$POOL saved=$state/saved/$POOL
 
 host=127.0.0.1 port=$(( ${BASE_PORT:-2200} + TESTPILOT_SLOT ))
