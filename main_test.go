@@ -574,6 +574,45 @@ func TestDrain(t *testing.T) {
 	}
 }
 
+// testpilot status lists 50 slots at most, those that want a look first, and
+// counts the rest in a line. A host with fewer sees them all, as they are.
+func TestStatusLength(t *testing.T) {
+	var slots []slot
+	for n := range 500 {
+		state := "idle"
+		switch {
+		case n%100 == 99:
+			state = "failed"
+		case n%2 == 1:
+			state = "busy"
+		}
+		slots = append(slots, slot{Pool: "linux", Slot: n, State: state})
+	}
+	var out strings.Builder
+	if err := listSlots(&out, slots); err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	if len(lines) != 52 {
+		t.Fatalf("500 slots made %d lines, want a heading, 50 slots and a count", len(lines))
+	}
+	for n, line := range lines[1:6] {
+		if !strings.Contains(line, "failed") {
+			t.Errorf("line %d is %q, want the five that failed first", n+1, line)
+		}
+	}
+	if last, want := lines[51], "And 450 more (200 busy, 250 idle). testpilot status --json lists every one."; last != want {
+		t.Errorf("the last line is %q, want %q", last, want)
+	}
+
+	out.Reset()
+	listSlots(&out, slots[:50])
+	lines = strings.Split(strings.TrimSpace(out.String()), "\n")
+	if len(lines) != 51 || !strings.Contains(lines[1], "idle") || !strings.Contains(lines[2], "busy") {
+		t.Errorf("50 slots made %d lines, beginning %q", len(lines), lines[:3])
+	}
+}
+
 // A pool reads only as much from its socket as a word is long. Whoever sends
 // more, and no end of line, is answered as one who asked for the status.
 func TestSocketWord(t *testing.T) {

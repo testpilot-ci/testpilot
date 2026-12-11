@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -13,6 +14,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"sync"
 	"text/tabwriter"
 	"time"
@@ -252,12 +254,46 @@ func showStatus(files []string) error {
 		fmt.Printf("No pools are running with their logs in %s.\n", dir)
 		return nil
 	}
-	w := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
+	return listSlots(os.Stdout, slots)
+}
+
+// mostListed is how many slots testpilot status lists.
+const mostListed = 50
+
+// states are what a slot can be doing, those that most want a look first.
+var states = []string{"failed", "waiting", "starting", "busy", "stopped", "idle"}
+
+// listSlots writes the table of testpilot status. A host with more slots
+// than mostListed gets those that most want a look, and a count of the rest.
+func listSlots(out io.Writer, slots []slot) error {
+	var rest []string
+	more := len(slots) - mostListed
+	if more > 0 {
+		slots = slices.Clone(slots)
+		slices.SortStableFunc(slots, func(a, b slot) int {
+			return cmp.Compare(slices.Index(states, a.State), slices.Index(states, b.State))
+		})
+		counts := map[string]int{}
+		for _, s := range slots[mostListed:] {
+			counts[s.State]++
+		}
+		for _, state := range states {
+			if counts[state] > 0 {
+				rest = append(rest, fmt.Sprint(counts[state], " ", state))
+			}
+		}
+		slots = slots[:mostListed]
+	}
+	w := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
 	fmt.Fprintln(w, "POOL\tSLOT\tSTATE\tFOR\tRUNNER\tREPOSITORY\tJOB")
 	for _, s := range slots {
 		fmt.Fprintf(w, "%s\t%d\t%s\t%s\t%s\t%s\t%s\n", s.Pool, s.Slot, s.State, time.Since(s.Since).Round(time.Second), s.Runner, s.Repository, s.Job)
 	}
-	return w.Flush()
+	if err := w.Flush(); err != nil || more <= 0 {
+		return err
+	}
+	_, err := fmt.Fprintf(out, "And %d more (%s). testpilot status --json lists every one.\n", more, strings.Join(rest, ", "))
+	return err
 }
 
 func drainPool(files []string) error {
