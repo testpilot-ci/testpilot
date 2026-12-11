@@ -31,7 +31,7 @@ son menos evidentes.
     boot_ms    cuánto tardó la máquina en arrancar
     idle_ms    cuánto esperó una tarea
     job_ms     cuánto duró la tarea
-    expired    si se reemplazó por estar inactivo
+    expired    si se reemplazó por pasar IDLE_TIMEOUT inactivo
     image_id   qué versión de la imagen usó
     runner_version   qué versión del runner de GitHub tenía
     kept       si se conservó la máquina de una tarea que falló

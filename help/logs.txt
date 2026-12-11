@@ -29,7 +29,7 @@ less obvious.
     boot_ms    how long the machine took to start
     idle_ms    how long it waited for a job
     job_ms     how long the job ran
-    expired    whether it was replaced for sitting idle
+    expired    whether it idled past IDLE_TIMEOUT and was replaced
     image_id   which build of the image it used
     runner_version   which version of GitHub's runner it had
     kept       set if the machine of a failed job was kept

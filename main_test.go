@@ -437,20 +437,27 @@ func TestTimeoutIsNotAFailure(t *testing.T) {
 func TestIdleRunnerExpires(t *testing.T) {
 	gh := newGitHub(t, &fakeGitHub{})
 	cfg := testConfig(writeScript(t, "sleep 60", "Start-Sleep 60"))
-	cfg.TTL = 300 * time.Millisecond
+	cfg.Idle = 300 * time.Millisecond
 	start := time.Now()
 	if err := once(t, newPool(cfg, gh), "idle", 0); err != nil {
 		t.Errorf("an expired runner is not a failure, got %v", err)
 	}
-	if d := time.Since(start); d < cfg.TTL || d > 10*time.Second {
-		t.Errorf("idle runner lived %v, want about %v", d, cfg.TTL)
+	if d := time.Since(start); d < cfg.Idle || d > 10*time.Second {
+		t.Errorf("idle runner lived %v, want about %v", d, cfg.Idle)
+	}
+}
+
+func TestIdleTimeoutIsRead(t *testing.T) {
+	e := env{vars: map[string]string{"IDLE_TIMEOUT": "30m", "LOG_DIR": "off"}}
+	if cfg := e.config(); cfg.Idle != 30*time.Minute {
+		t.Errorf("IDLE_TIMEOUT=30m gave %v", cfg.Idle)
 	}
 }
 
 func TestBusyRunnerIsNotExpired(t *testing.T) {
 	gh := newGitHub(t, &fakeGitHub{busy: true})
 	cfg := testConfig(writeScript(t, "sleep 1", "Start-Sleep 1"))
-	cfg.TTL = 100 * time.Millisecond
+	cfg.Idle = 100 * time.Millisecond
 	start := time.Now()
 	once(t, newPool(cfg, gh), "busy", 0)
 	if d := time.Since(start); d < time.Second {
