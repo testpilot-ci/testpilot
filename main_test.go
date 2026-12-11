@@ -157,6 +157,15 @@ func TestOutputLimit(t *testing.T) {
 	}
 }
 
+// A line too long to hold does not hide the lines after it.
+func TestLongLine(t *testing.T) {
+	gh := newGitHub(t, &fakeGitHub{})
+	cfg := testConfig(writeScript(t, `head -c 2097152 /dev/zero | tr '\0' x; echo; echo "Running job: x"`, `'x' * 2MB; "Running job: x"`))
+	if err := once(t, newPool(cfg, gh), "long", 0); err != nil {
+		t.Errorf("a job after a long line gave %v", err)
+	}
+}
+
 func TestNoJobIsAFailure(t *testing.T) {
 	gh := newGitHub(t, &fakeGitHub{})
 	if err := once(t, newPool(testConfig(writeScript(t, "exit 0", "exit 0")), gh), "idle", 0); err != errNoJob {
