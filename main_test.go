@@ -8,6 +8,7 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -252,6 +253,9 @@ func TestDrain(t *testing.T) {
 		t.Fatalf("the slots are %q, want %q", states(), want)
 	}
 	wait("idle busy")
+	if err := newPool(cfg, gh).run(t.Context()); !errors.Is(err, errRunning) {
+		t.Errorf("a second pool of the same name gave %v", err)
+	}
 	c, _, err := ask("linux.sock", "drain")
 	if err != nil {
 		t.Fatal(err)

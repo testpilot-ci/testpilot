@@ -109,7 +109,9 @@ func runPool(files []string) error {
 	slog.Info("starting", "pool", cfg.Pool, "size", cfg.Size, "labels", cfg.Labels, "run", cfg.Run, "logs", cfg.LogDir)
 
 	go pruneLoop(ctx, cfg)
-	newPool(cfg, svc).run(ctx)
+	if err := newPool(cfg, svc).run(ctx); err != nil {
+		return err
+	}
 	slog.Info("stopped")
 	return nil
 }
