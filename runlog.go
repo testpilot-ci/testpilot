@@ -121,7 +121,7 @@ func (r *run) slot() slot {
 	}
 	if !r.job.IsZero() {
 		s.State, s.Since = "busy", r.job
-		s.Job = strings.TrimSpace(r.Repository + " " + r.record.Job)
+		s.Repository, s.Job = r.Repository, r.record.Job
 	}
 	return s
 }

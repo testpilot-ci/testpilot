@@ -43,13 +43,14 @@ type pool struct {
 
 // A slot is what one runner is doing, as testpilot status shows it.
 type slot struct {
-	Pool   string    `json:"pool"`
-	Slot   int       `json:"slot"`
-	State  string    `json:"state"`
-	Since  time.Time `json:"since"`
-	Runner string    `json:"runner"`
-	Job    string    `json:"job"`
-	Memory int64     `json:"memory"` // in bytes
+	Pool       string    `json:"pool"`
+	Slot       int       `json:"slot"`
+	State      string    `json:"state"`
+	Since      time.Time `json:"since"`
+	Runner     string    `json:"runner"`
+	Repository string    `json:"repository"`
+	Job        string    `json:"job"`
+	Memory     int64     `json:"memory"` // in bytes
 }
 
 func newPool(cfg config, svc service) *pool {
@@ -241,9 +242,9 @@ func showStatus(files []string) error {
 		return nil
 	}
 	w := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(w, "POOL\tSLOT\tSTATE\tFOR\tRUNNER\tJOB")
+	fmt.Fprintln(w, "POOL\tSLOT\tSTATE\tFOR\tRUNNER\tREPOSITORY\tJOB")
 	for _, s := range slots {
-		fmt.Fprintf(w, "%s\t%d\t%s\t%s\t%s\t%s\n", s.Pool, s.Slot, s.State, time.Since(s.Since).Round(time.Second), s.Runner, s.Job)
+		fmt.Fprintf(w, "%s\t%d\t%s\t%s\t%s\t%s\t%s\n", s.Pool, s.Slot, s.State, time.Since(s.Since).Round(time.Second), s.Runner, s.Repository, s.Job)
 	}
 	return w.Flush()
 }
