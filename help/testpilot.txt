@@ -47,6 +47,7 @@ Commands
     testpilot runs [n] [file...]     show the last n runs, or 20
     testpilot why [runner] [file...]   show why the last job failed
     testpilot open [runner] file...    look around in a machine it kept
+    testpilot remove                 take Testpilot off this host
     testpilot help topic             read about a topic
 
 Settings

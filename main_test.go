@@ -49,6 +49,16 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.tokens++
 		w.WriteHeader(http.StatusCreated)
 		json.NewEncoder(w).Encode(map[string]any{"token": "ghs_test", "expires_at": time.Now().Add(time.Hour)})
+	case r.Method == "GET" && r.URL.Path == "/app" && strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ey"):
+		io.WriteString(w, `{"slug": "testpilot-acme"}`)
+	case r.Method == "DELETE" && r.URL.Path == "/app/installations/42" && strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ey"):
+		// An installation can be deleted once.
+		if slices.Contains(f.deleted, r.URL.Path) {
+			http.NotFound(w, r)
+			return
+		}
+		f.deleted = append(f.deleted, r.URL.Path)
+		w.WriteHeader(http.StatusNoContent)
 	case r.Header.Get("Authorization") != "token ghs_test":
 		http.Error(w, "bad token", http.StatusUnauthorized)
 	case r.Method == "POST" && r.URL.Path == runners+"/generate-jitconfig":

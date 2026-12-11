@@ -48,6 +48,7 @@ Comandos
     testpilot runs [n] [file...]     ver las últimas n ejecuciones, o 20
     testpilot why [runner] [file...]   ver por qué falló la última tarea
     testpilot open [runner] file...    explorar una máquina que se conservó
+    testpilot remove                 quitar Testpilot de este anfitrión
     testpilot help topic             leer sobre un tema
 
 Configuración

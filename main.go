@@ -63,6 +63,8 @@ func main() {
 		err = tryCommand(args)
 	case "drain":
 		err = drainPool(args)
+	case "remove":
+		err = remove(args, os.Stdin, os.Stdout)
 	case "help", "-h", "--help":
 		err = help(args)
 	case "version", "--version":
