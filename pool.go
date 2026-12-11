@@ -108,6 +108,7 @@ func (p *pool) serve(l net.Listener) {
 			return
 		}
 		go func() {
+			c.SetDeadline(time.Now().Add(patience))
 			word, _ := bufio.NewReader(c).ReadString('\n')
 			if word == "drain\n" {
 				slog.Info("draining", "pool", p.cfg.Pool)
@@ -123,6 +124,10 @@ func (p *pool) serve(l net.Listener) {
 
 func socket(dir, pool string) string { return filepath.Join(dir, pool+".sock") }
 
+// patience is how long either end of a pool's socket waits for the other, so
+// that a pool that has frozen does not freeze those that ask it.
+const patience = 5 * time.Second
+
 // ask sends one word to a running pool. The connection is the caller's to
 // close.
 func ask(path, word string) (net.Conn, []slot, error) {
@@ -131,11 +136,14 @@ func ask(path, word string) (net.Conn, []slot, error) {
 		return nil, nil, err
 	}
 	var slots []slot
+	c.SetDeadline(time.Now().Add(patience))
 	fmt.Fprintln(c, word)
 	if err := json.NewDecoder(c).Decode(&slots); err != nil {
 		c.Close()
 		return nil, nil, err
 	}
+	// One that waits for a pool to drain may wait for hours.
+	c.SetDeadline(time.Time{})
 	return c, slots, nil
 }
 
