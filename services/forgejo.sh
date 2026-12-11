@@ -25,6 +25,11 @@ case ${1:-} in
     [ "$status" = 200 ] || { echo "Forgejo answered $status" >&2; exit 1; }
     if [ -z "${TESTPILOT_GONE:-}" ] && jq -e '.status == "active"' <<<"${out%$'\n'*}" >/dev/null; then echo "the runner is busy" >&2; exit 1; fi
     call -f -X DELETE "$runner" ;;
-  check) call -f -o /dev/null "$runners"; echo "Forgejo lets us manage runners for $SERVICE_SCOPE." ;;
+  check)
+    status=$(call -o /dev/null -w '%{http_code}' "$runners")
+    # Forgejo says not found for a wrong name, and for Actions turned off.
+    [ "$status" != 404 ] || { echo "Forgejo has no runners for $SERVICE_SCOPE. Check the name, and that Actions is turned on there" >&2; exit 1; }
+    [ "$status" = 200 ] || { echo "Forgejo answered $status" >&2; exit 1; }
+    echo "Forgejo lets us manage runners for $SERVICE_SCOPE." ;;
   *) echo "usage: forgejo.sh start|stop|check" >&2; exit 2 ;;
 esac
