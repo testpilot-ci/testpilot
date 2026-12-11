@@ -159,13 +159,13 @@ func (p *pool) once(ctx context.Context, name string, n int) error {
 }
 
 // retire stops a runner without a job once it has idled longer than
-// RUNNER_TTL, taken longer than BOOT_TIMEOUT to connect, or its pool drains.
+// IDLE_TIMEOUT, taken longer than BOOT_TIMEOUT to connect, or its pool drains.
 // A service refuses to stop a runner that has just taken a job, so asking it
 // first means a job is never cut short.
 func (p *pool) retire(ctx context.Context, stop context.CancelCauseFunc, reg runner, n int) {
 	state := func() string { return p.get()[n].State }
 	var cause error
-	expire, boot := after(p.cfg.TTL), after(p.cfg.Boot)
+	expire, boot := after(p.cfg.Idle), after(p.cfg.Boot)
 	for cause == nil {
 		select {
 		case <-ctx.Done():

@@ -23,7 +23,7 @@ type config struct {
 	Memory    int64
 	Boot      time.Duration
 	Timeout   time.Duration
-	TTL       time.Duration
+	Idle      time.Duration
 	Retry     time.Duration
 	LogDir    string
 	LogSize   int64
@@ -56,7 +56,7 @@ var settings = []setting{
 	{"MEMORY", "8GB", "memory each machine gets"},
 	{"BOOT_TIMEOUT", "10m", "longest a machine may take to start, 0 for no limit"},
 	{"JOB_TIMEOUT", "6h", "longest a job may run"},
-	{"RUNNER_TTL", "0", "replace runners idle this long, 0 for never"},
+	{"IDLE_TIMEOUT", "0", "replace runners idle this long, 0 for never"},
 	{"RETRY_DELAY", "30s", "pause after a runner fails, doubling up to ten minutes"},
 	{"LOG_DIR", "logs", "folder for run logs, or off"},
 	{"LOG_SIZE", "512MB", "longest one runner's log may get, 0 for no limit"},
@@ -91,7 +91,7 @@ func (e *env) config() config {
 		Memory:    e.size("MEMORY"),
 		Boot:      e.dur("BOOT_TIMEOUT"),
 		Timeout:   e.dur("JOB_TIMEOUT"),
-		TTL:       e.dur("RUNNER_TTL"),
+		Idle:      e.dur("IDLE_TIMEOUT"),
 		Retry:     e.dur("RETRY_DELAY"),
 		LogDir:    e.str("LOG_DIR"),
 		LogSize:   e.size("LOG_SIZE"),
