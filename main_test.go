@@ -683,15 +683,39 @@ func TestCheckRoom(t *testing.T) {
 
 func TestParseDuration(t *testing.T) {
 	for in, want := range map[string]time.Duration{
-		"1500": 1500 * time.Millisecond, "250ms": 250 * time.Millisecond,
-		"6h": 6 * time.Hour, "30d": 720 * time.Hour, "0": 0,
+		"250ms": 250 * time.Millisecond, "6h": 6 * time.Hour, "30d": 720 * time.Hour, "0": 0,
 	} {
 		if got, err := parseDuration(in); err != nil || got != want {
 			t.Errorf("parseDuration(%q) = %v, %v, want %v", in, got, err, want)
 		}
 	}
-	if _, err := parseDuration("-5s"); err == nil {
-		t.Error("a negative duration was accepted")
+	for _, in := range []string{"-5s", "1500"} {
+		if _, err := parseDuration(in); err == nil {
+			t.Errorf("parseDuration(%q) was accepted", in)
+		}
+	}
+}
+
+// A duration with no unit is refused by check, config and run alike, and 0
+// and sizes go without one.
+func TestDurationNeedsUnit(t *testing.T) {
+	e := env{vars: map[string]string{"BOOT_TIMEOUT": "0", "IDLE_TIMEOUT": "0", "JOB_TIMEOUT": "90s", "LOG_SIZE": "100", "LOG_DIR": "off"}}
+	if e.config(); strings.Contains(fmt.Sprint(e.errs), "unit") {
+		t.Errorf("0, a unit and a size gave %v", e.errs)
+	}
+	path := filepath.Join(t.TempDir(), "linux.env")
+	for _, key := range []string{"BOOT_TIMEOUT", "JOB_TIMEOUT", "IDLE_TIMEOUT", "RETRY_DELAY", "LOG_RETENTION"} {
+		os.WriteFile(path, []byte("LOG_DIR=off\n"+key+"=\"30\"\n"), 0o600)
+		for name, cmd := range map[string]func([]string) error{"check": check, "config": showConfig, "run": runPool} {
+			if err := cmd([]string{path}); err == nil || !slices.Contains(strings.Split(err.Error(), "\n"), key+" needs a unit, such as "+durations[key]) {
+				t.Errorf("testpilot %s with %s=30 gave %v", name, key, err)
+			}
+		}
+	}
+	// Any other bad duration is for check to name, and config shows the file.
+	os.WriteFile(path, []byte("JOB_TIMEOUT=soon\n"), 0o600)
+	if err := showConfig([]string{path}); err != nil {
+		t.Errorf("testpilot config gave %v", err)
 	}
 }
 
