@@ -49,6 +49,7 @@ Comandos
     testpilot why [runner] [file...]   ver por qué falló la última tarea
     testpilot open [runner] file...    explorar una máquina que se conservó
     testpilot remove                 quitar Testpilot de este anfitrión
+    testpilot cloud ...              ejecutar Testpilot Cloud, si está instalado
     testpilot help topic             leer sobre un tema
 
 Configuración

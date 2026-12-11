@@ -914,3 +914,25 @@ func TestServices(t *testing.T) {
 		}
 	}
 }
+
+// The cloud word hands its line to the other program and ends as it ends.
+func TestCloud(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in is a shell script")
+	}
+	dir := t.TempDir()
+	t.Setenv("PATH", dir)
+	if err := cloud([]string{"status"}); err == nil || !strings.Contains(err.Error(), "not on this computer") {
+		t.Errorf("without the program it said %v", err)
+	}
+	said := filepath.Join(dir, "said")
+	os.WriteFile(filepath.Join(dir, "testpilot-cloud"), []byte("#!/bin/sh\necho \"$@\" > "+said+"\nexit 7\n"), 0o755)
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+"/usr/bin"+string(os.PathListSeparator)+"/bin")
+	err := cloud([]string{"scan", "--fail-on", "high", "a folder"})
+	if exit, ok := err.(*exec.ExitError); !ok || exit.ExitCode() != 7 {
+		t.Errorf("it ended with %v, and the program ended with 7", err)
+	}
+	if got, _ := os.ReadFile(said); string(got) != "scan --fail-on high a folder\n" {
+		t.Errorf("the program was given %q", got)
+	}
+}
