@@ -65,9 +65,15 @@ func (p *pool) get() []slot {
 	return slices.Clone(p.slots)
 }
 
-// run keeps every slot filled until ctx is cancelled or the pool drains.
-func (p *pool) run(ctx context.Context) {
-	if l, err := p.listen(); err != nil {
+// errRunning ends the error of a pool that has another of its name.
+var errRunning = errors.New("is already running")
+
+// run keeps every slot filled until ctx is cancelled or the pool drains. It
+// fails if a pool of the same name is already running.
+func (p *pool) run(ctx context.Context) error {
+	if l, err := p.listen(); errors.Is(err, errRunning) {
+		return err
+	} else if err != nil {
 		slog.Warn("testpilot status and drain cannot reach this pool", "err", err)
 	} else if l != nil {
 		defer l.Close()
@@ -79,6 +85,7 @@ func (p *pool) run(ctx context.Context) {
 	}
 	wg.Wait()
 	p.tidying.Wait()
+	return nil
 }
 
 func (p *pool) listen() (net.Listener, error) {
@@ -88,7 +95,7 @@ func (p *pool) listen() (net.Listener, error) {
 	path := socket(p.cfg.LogDir, p.cfg.Pool)
 	if c, err := net.Dial("unix", path); err == nil {
 		c.Close()
-		return nil, fmt.Errorf("a pool named %s is already running", p.cfg.Pool)
+		return nil, fmt.Errorf("a pool named %s %w", p.cfg.Pool, errRunning)
 	}
 	// One that was killed leaves its socket behind.
 	os.Remove(path)
