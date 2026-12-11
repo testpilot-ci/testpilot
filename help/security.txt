@@ -3,7 +3,7 @@ KEEP says otherwise. Nothing reaches the next job.
 
 Your secrets stay with Testpilot. A job sees only its own key, which
 works once, except on GitLab. Give each host its own GitHub App key, so
-that you can cut off one machine without the others.
+that you can cut off one host without the others.
 
 Testpilot opens no ports. On Linux, a firewall that loads with each
 pool also keeps jobs off your local network and, in containers, away

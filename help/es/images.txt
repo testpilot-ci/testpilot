@@ -168,15 +168,15 @@ grupo, a quienes puedan leerlo. Un repositorio privado necesita un token
 para clonarse. Pásalo como secreto de compilación, para que no quede en
 la imagen.
 
-Muchas máquinas
+Muchos anfitriones
 
-Crea la imagen en una máquina y súbela a tu registro.
+Crea la imagen en un anfitrión y súbela a tu registro.
 
     docker build -q -t registry.example.com/ci . && docker push -q registry.example.com/ci
 
-Pon ese nombre en IMAGE en todas, y deja que cron la descargue en cada
-máquina. Solo se descargan las capas que cambiaron, y cada tarea empieza
-con todo listo.
+Pon ese nombre en IMAGE en todos, y deja que cron la descargue en cada
+anfitrión. Solo se descargan las capas que cambiaron, y cada tarea
+empieza con todo listo.
 
     30 4 * * * docker pull -q registry.example.com/ci && docker image prune -f
 

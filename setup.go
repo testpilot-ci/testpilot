@@ -30,7 +30,7 @@ const setupAddr = "127.0.0.1:8066"
 // An org is an organization's name, and a repo is owner/repo.
 var validTarget = regexp.MustCompile(`^[\w.-]+(/[\w.-]+)?$`)
 
-// setup connects this machine to a service, and writes the settings that go
+// setup connects this host to a service, and writes the settings that go
 // with it to the current folder. GitHub is built in, and a service script can
 // set itself up.
 func setup(args []string) error {
@@ -106,7 +106,7 @@ func setupGitHub(ctx context.Context, target, dir string) ([]string, error) {
 		return nil, err
 	}
 	fmt.Printf("Open http://%s in a browser.\n", setupAddr)
-	fmt.Printf("If this machine has none, connect to it with ssh -L 8066:%s first.\n\n", setupAddr)
+	fmt.Printf("If this host has none, connect to it with ssh -L 8066:%s first.\n\n", setupAddr)
 	openBrowser("http://" + setupAddr)
 
 	g := &GitHub{API: "https://api.github.com", Target: target, HTTP: &http.Client{Timeout: 30 * time.Second}}
