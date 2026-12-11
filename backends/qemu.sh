@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Runs one job in a QEMU virtual machine booted from a copy-on-write clone of
-# DISK, which is deleted afterwards. Guests of the host's own ARCH run at full
+# IMAGE, which is deleted afterwards. Guests of the host's own ARCH run at full
 # speed, with KVM on Linux and HVF on a Mac, and others are emulated. On Linux,
 # FIRST_CPU gives each slot cores of its own, if there are enough.
-# Settings are DISK, ARCH (the host's), CPUS (4), FIRST_CPU, MEMORY in MB
+# Settings are IMAGE, ARCH (the host's), CPUS (4), FIRST_CPU, MEMORY in MB
 # (8192), BASE_PORT (2200), DISK_IF (virtio), QEMU_BIN, QEMU_ARGS, those in
 # lib.sh, SHARE, a folder that jobs on Linux find at /share, KEEP, how many
 # machines with failed jobs to keep, and INSTANT (off), which starts Linux
@@ -11,13 +11,13 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/lib.sh"
-: "${DISK:?set DISK to a base qcow2 image}"
+: "${IMAGE:?set IMAGE to a base qcow2 image}"
 key_check
 state=${LOG_DIR:-logs}
 [ "$state" != off ] || KEEP=0 INSTANT=off # they need somewhere to go
 [[ $state = /* ]] || state=$PWD/$state
 # A clone finds its disk from the folder it is in, which is not this one.
-[[ $DISK = /* ]] || DISK=$PWD/$DISK
+[[ $IMAGE = /* ]] || IMAGE=$PWD/$IMAGE
 kept=$state/kept/$POOL saved=$state/saved/$POOL
 
 host=127.0.0.1 port=$(( ${BASE_PORT:-2200} + TESTPILOT_SLOT ))
@@ -40,7 +40,7 @@ if [ -n "${SHARE:-}" ]; then
 fi
 
 # A saved machine is only good for ones just like it, whatever their slot.
-like="$(uname -r) $DISK ${DISK_IF:-} ${machine[*]/$port/}"
+like="$(uname -r) $IMAGE ${DISK_IF:-} ${machine[*]/$port/}"
 mine=
 if [ -n "${FIRST_CPU:-}" ] && mine=$(cores "${CPUS:-4}"); then machine=(taskset -c "$mine" "${machine[@]}"); fi
 
@@ -69,7 +69,7 @@ spread() {
 if [ "${1:-}" = open ]; then
   old=$kept/$TESTPILOT_NAME
   [ -f "$old" ] || { echo "that machine is no longer kept" >&2; exit 1; }
-  [ ! "$DISK" -nt "$old.base" ] || { echo "DISK has been rebuilt since, so that machine is lost" >&2; exit 1; }
+  [ ! "$IMAGE" -nt "$old.base" ] || { echo "IMAGE has been rebuilt since, so that machine is lost" >&2; exit 1; }
   clone "$old" "$work/disk"
   boot "$work/disk" &
   qpid=$!
@@ -78,17 +78,17 @@ if [ "${1:-}" = open ]; then
   exit
 fi
 
-# save boots a machine from DISK and saves it, memory and all, unless the one
+# save boots a machine from IMAGE and saves it, memory and all, unless the one
 # there is already like it. One slot does this while the others wait.
 save() {
-  like="$(stat -c %Y "$DISK") $like"
+  like="$(stat -c %Y "$IMAGE") $like"
   mkdir -p "$state/saved"
   exec 8>"$saved.lock"
   flock 8
   if [ "$(cat "$saved/like" 2>/dev/null)" != "$like" ]; then
     rm -rf "$saved"
     mkdir -p "$saved"
-    clone "$DISK" "$saved/disk"
+    clone "$IMAGE" "$saved/disk"
     mkfifo "$saved/monitor"
     exec 9<>"$saved/monitor"
     cache=writeback boot "$saved/disk" -monitor stdio <&9 >/dev/null 8>&- &
@@ -114,7 +114,7 @@ f = open(\"/dev/urandom\", \"wb\", 0)
 f.write(sys.stdin.buffer.read())
 fcntl.ioctl(f, 0x5207)  # RNDRESEEDCRNG"'
 
-touch -r "$DISK" "$work/base"
+touch -r "$IMAGE" "$work/base"
 if [ "${INSTANT:-off}" = on ]; then
   save
   clone "$saved/disk" "$work/disk"
@@ -125,7 +125,7 @@ if [ "${INSTANT:-off}" = on ]; then
   patience=1 guest_wait "$qpid" || { rm -f "$saved/like"; exit 1; }
   echo "$(date +%s.%N) $(head -c 32 /dev/urandom | base64)" | guest "$wake"
 else
-  clone "$DISK" "$work/disk"
+  clone "$IMAGE" "$work/disk"
   boot "$work/disk" &
   qpid=$!
   spread
@@ -148,7 +148,7 @@ if [ "${KEEP:-0}" -gt 0 ]; then
   kill "$qpid"
   wait "$qpid" || true
   qpid=
-  qemu-img rebase -f qcow2 -F qcow2 -b "$DISK" "$work/disk"
+  qemu-img rebase -f qcow2 -F qcow2 -b "$IMAGE" "$work/disk"
   mkdir -p "$kept"
   mv "$work/base" "$kept/$TESTPILOT_NAME.base"
   mv "$work/disk" "$kept/$TESTPILOT_NAME"

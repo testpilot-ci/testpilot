@@ -38,7 +38,7 @@ para él. No hace falta iniciar el grupo.
     POOL=freebsd
     LABELS=freebsd
     RUN=/opt/testpilot/backends/qemu.sh
-    DISK=/var/lib/testpilot/images/freebsd.qcow2
+    IMAGE=/var/lib/testpilot/images/freebsd.qcow2
     SSH_KEY=vm_key
 
     testpilot try freebsd.env make test

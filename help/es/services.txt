@@ -65,7 +65,7 @@ Crea una imagen con el runner de Forgejo.
 Después, úsala en un grupo.
 
     RUN=/opt/testpilot/backends/qemu.sh
-    DISK=/var/lib/testpilot/images/forgejo.qcow2
+    IMAGE=/var/lib/testpilot/images/forgejo.qcow2
     SSH_KEY=/etc/testpilot/vm_key
     GUEST_CMD=start-forgejo
     BASE_PORT=2500

@@ -72,9 +72,9 @@ programas en marcha.
 
 Ejecútalos con el usuario de Testpilot. Una máquina conservada puede
 contener los secretos de la tarea, y ocupa espacio en disco hasta que
-otras más nuevas la reemplazan. Con qemu.sh, un DISK nuevo inutiliza las
-antiguas. hyperv.ps1 no conserva ninguna. Un Mac solo puede abrir una
-máquina macOS mientras ejecuta menos de dos.
+otras más nuevas la reemplazan. Con qemu.sh, una IMAGE nueva inutiliza
+las antiguas. hyperv.ps1 no conserva ninguna. Un Mac solo puede abrir
+una máquina macOS mientras ejecuta menos de dos.
 
 Inicio instantáneo
 
@@ -84,7 +84,7 @@ reanudar una guardada.
     INSTANT=on
 
 El grupo guarda una máquina en LOG_DIR la primera vez, y de nuevo cuando
-cambia DISK. La imagen debe ser Linux, del mismo tipo que el anfitrión,
+cambia IMAGE. La imagen debe ser Linux, del mismo tipo que el anfitrión,
 con python3 y un usuario que pueda usar sudo. Las de build-qemu.sh lo
 son.
 

@@ -88,7 +88,7 @@ Activa Hyper-V. Descarga Testpilot en PowerShell, como administrador.
     mkdir pools
     copy deploy\pools\windows-hyperv.env pools
 
-Crea una imagen, como explica testpilot help images, y ponla en DISK en
+Crea una imagen, como explica testpilot help images, y ponla en IMAGE en
 el grupo. Después, conecta GitHub con el nombre de tu organización, y
 haz que el grupo se inicie con el PC.
 

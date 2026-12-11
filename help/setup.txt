@@ -88,7 +88,7 @@ Turn on Hyper-V. Download Testpilot, in PowerShell as administrator.
     mkdir pools
     copy deploy\pools\windows-hyperv.env pools
 
-Make an image, as testpilot help images explains, and set DISK in the
+Make an image, as testpilot help images explains, and set IMAGE in the
 pool to it. Then connect GitHub, with the name of your organization, and
 start the pool whenever the PC does.
 

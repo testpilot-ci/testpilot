@@ -833,6 +833,26 @@ func TestKeyCheck(t *testing.T) {
 	}
 }
 
+// Every pool names its image with IMAGE, be it a name or a file.
+func TestImageSetting(t *testing.T) {
+	pools, _ := filepath.Glob("deploy/pools/*.env")
+	for _, path := range pools {
+		if vars, err := readFiles([]string{path}); err != nil || vars["IMAGE"] == "" {
+			t.Errorf("%s sets no IMAGE, %v", path, err)
+		}
+	}
+	if runtime.GOOS == "windows" {
+		t.Skip("the backends need bash")
+	}
+	for _, name := range []string{"docker.sh", "qemu.sh", "tart.sh"} {
+		cmd := exec.Command("bash", "backends/"+name)
+		cmd.Env = append(os.Environ(), "IMAGE=")
+		if out, err := cmd.CombinedOutput(); err == nil || !strings.Contains(string(out), "set IMAGE") {
+			t.Errorf("%s without IMAGE gave %q, %v", name, out, err)
+		}
+	}
+}
+
 // testpilot open runs the backend of a machine that was kept.
 func TestOpen(t *testing.T) {
 	t.Chdir(t.TempDir())

@@ -2,21 +2,21 @@
 # Builds an Ubuntu image for backends/qemu.sh, on a Linux host. The
 # script, if given, runs in the guest to install whatever jobs need.
 #
-#   images/build-qemu.sh key disk.qcow2 [script]
+#   images/build-qemu.sh key image.qcow2 [script]
 #
 # Settings are ARCH (the host's), CPUS (4), MEMORY (4G), DISK_SIZE (40G) and
 # BUILD_PORT (2299).
 set -euo pipefail
-usage="usage: build-qemu.sh key disk.qcow2 [script]"
-SSH_KEY=${1:?$usage} disk=${2:?$usage} script=${3:-}
+usage="usage: build-qemu.sh key image.qcow2 [script]"
+SSH_KEY=${1:?$usage} image=${2:?$usage} script=${3:-}
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/../backends/lib.sh"
 [ -z "$script" ] || [ -f "$script" ] || { echo "there is no script $script" >&2; exit 1; }
 [ -f "$SSH_KEY" ] || ssh-keygen -q -t ed25519 -N '' -f "$SSH_KEY"
 
-# The new disk replaces the old one only when it is finished. Machines that
+# The new image replaces the old one only when it is finished. Machines that
 # are running keep the old one until they stop.
-work=$(mktemp -d "$disk.XXXXXX")
+work=$(mktemp -d "$image.XXXXXX")
 qpid=
 trap '[ -z "$qpid" ] || kill "$qpid" 2>/dev/null || true; wait || true; rm -rf "$work"' EXIT
 
@@ -53,5 +53,5 @@ guest sudo poweroff </dev/null || true
 wait "$qpid"
 qpid=
 sync "$work/disk"
-mv "$work/disk" "$disk"
-echo "Built $disk."
+mv "$work/disk" "$image"
+echo "Built $image."

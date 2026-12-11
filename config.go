@@ -104,7 +104,7 @@ func (e *env) config() config {
 		LogTotal:  e.size("LOG_TOTAL"),
 		Retention: e.dur("LOG_RETENTION"),
 		Host:      host,
-		Image:     cmp.Or(vars["IMAGE"], vars["DISK"]),
+		Image:     vars["IMAGE"],
 	}
 	for k, v := range vars {
 		if !secret(k) {

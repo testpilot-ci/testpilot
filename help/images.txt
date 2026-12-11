@@ -34,8 +34,8 @@ image, then starts a pool that uses it.
     sudo cp deploy/pools/linux-vm.env /etc/testpilot/pools/
     sudo systemctl enable --now testpilot@linux-vm
 
-For an image of your own, give build-qemu.sh another file, and set DISK to
-it.
+For an image of your own, give build-qemu.sh another file, and set
+IMAGE to it.
 
 macOS machines
 
@@ -53,7 +53,7 @@ Windows machines
     2. Copy images/guest into it. In PowerShell as administrator, run
        setup-windows.ps1 with your public key after -PublicKey.
     3. Install what your jobs need, and shut it down.
-    4. Set DISK to the file.
+    4. Set IMAGE to the file.
 
 If you have no key yet, make one.
 
@@ -65,7 +65,7 @@ Other Linux systems
        has sudo without a password.
     2. Copy images/guest into it, and run setup-unix.sh with your public
        key.
-    3. Shut it down, and set DISK to the file.
+    3. Shut it down, and set IMAGE to the file.
 
 Hyper-V
 
