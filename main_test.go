@@ -516,6 +516,25 @@ func TestPassing(t *testing.T) {
 	}
 }
 
+// A backend says so at once if it cannot read the key to its guests.
+func TestKeyCheck(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the backends need bash")
+	}
+	key := filepath.Join(t.TempDir(), "key")
+	cmd := exec.Command("bash", "-c", ". backends/lib.sh; key_check")
+	cmd.Env = append(os.Environ(), "SSH_KEY="+key)
+	if out, err := cmd.CombinedOutput(); err == nil || !strings.Contains(string(out), key) {
+		t.Errorf("a missing key gave %q, %v", out, err)
+	}
+	os.WriteFile(key, nil, 0o600)
+	cmd = exec.Command("bash", "-c", ". backends/lib.sh; key_check")
+	cmd.Env = append(os.Environ(), "SSH_KEY="+key)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Errorf("a key that can be read gave %q, %v", out, err)
+	}
+}
+
 // testpilot open runs the backend of a machine that was kept.
 func TestOpen(t *testing.T) {
 	t.Chdir(t.TempDir())
