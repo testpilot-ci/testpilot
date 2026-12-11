@@ -31,7 +31,9 @@ Two more settings keep pools out of each other's way.
     FIRST_CPU   on Linux, the first of the cores a pool keeps to
 
 A pool takes a port for each of its machines and one more, counting up
-from BASE_PORT. qemu.sh starts no machine on a port that is in use.
+from BASE_PORT. qemu.sh starts no machine on a port that is in use. On
+Linux, the firewall lets Testpilot reach a machine only on ports 2200 to
+2999, so keep every pool within those.
 
 On a host that sets cores aside with isolcpus, always set FIRST_CPU, or
 each virtual machine will use only one core.
