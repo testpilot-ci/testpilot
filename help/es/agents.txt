@@ -10,6 +10,12 @@ setup. No hace falta conectar GitHub.
 Termina igual que el comando. Los archivos que git ignora no se envían,
 y la carpeta no cambia. JOB_TIMEOUT es lo máximo que puede tardar.
 
+Las palabras tras el archivo del pool son una sola línea para el shell
+de la máquina, como con ssh. Pon toda la línea entre comillas para
+conservar lo que lleva dentro.
+
+    testpilot try pools/linux.env 'make test && make lint'
+
 Decírselo a un agente
 
 Pon esto, en el idioma que quieras, donde tu agente busque
