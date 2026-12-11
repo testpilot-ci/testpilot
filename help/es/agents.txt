@@ -53,8 +53,12 @@ para él. No hace falta iniciar el grupo.
 
 Seguridad
 
-El comando ve los archivos que envías y nada más de lo tuyo. Tiene la
-misma red que las tareas del grupo.
+El comando ve los archivos que envías y nada más de lo tuyo. Con
+docker.sh tiene la misma red que las tareas del grupo. Con qemu.sh en
+Linux, el cortafuegos reconoce una máquina por el usuario que la inició.
+Así que solo aísla el comando del anfitrión y de tu red local cuando lo
+ejecuta el usuario testpilot. El cortafuegos se carga cuando se inicia
+un grupo, y antes no aísla nada.
 
 El agente se ejecuta fuera de la máquina, como quien lo inició. Quien
 puede usar Docker controla todo el anfitrión, así que es mejor Docker

@@ -52,8 +52,12 @@ file for it. There is no need to run the pool.
 
 Staying safe
 
-The command sees the files you send and nothing else of yours. It has
-the same network as the pool's jobs.
+The command sees the files you send and nothing else of yours. With
+docker.sh it has the same network as the pool's jobs. With qemu.sh on
+Linux, the firewall knows a machine by the user who started it. So it
+keeps the command off the host and your local network only when the
+testpilot user runs it. The firewall loads when a pool starts, and
+keeps nothing off before one has.
 
 The agent itself runs outside the machine, as whoever started it. One
 who may use Docker can control the whole host, so prefer rootless Docker
