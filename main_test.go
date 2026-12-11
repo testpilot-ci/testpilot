@@ -468,6 +468,15 @@ func TestLoadReportsEveryProblem(t *testing.T) {
 	}
 }
 
+func TestPoolName(t *testing.T) {
+	for name, ok := range map[string]bool{"linux-vm_2": true, "../linux": false, "my pool": false, strings.Repeat("x", 33): false} {
+		_, _, err := load(map[string]string{"POOL": name, "LOG_DIR": "off"})
+		if strings.Contains(err.Error(), "POOL must be") == ok {
+			t.Errorf("POOL=%q gave %v", name, err)
+		}
+	}
+}
+
 func TestCheck(t *testing.T) {
 	found, err := newGitHub(t, &fakeGitHub{}).Check(t.Context())
 	if err != nil || !strings.Contains(found, "7 registered") {
