@@ -24,7 +24,11 @@ cores() {
     done
   done
   (( ${#allowed[@]} >= $1 )) || return
-  for (( i = 0; i < $1; i++ )); do mine+=("${allowed[(TESTPILOT_SLOT * $1 + i) % ${#allowed[@]}]}"); done
+  # testpilot try has no slot of its own. Each takes a share at random from
+  # those past the pool's slots, if there are any, so that many spread out.
+  local slot=$TESTPILOT_SLOT shares=$(( ${#allowed[@]} / $1 ))
+  if [ "${2:-}" = try ]; then slot=$(( shares > slot ? slot + RANDOM % (shares - slot) : RANDOM % shares )); fi
+  for (( i = 0; i < $1; i++ )); do mine+=("${allowed[(slot * $1 + i) % ${#allowed[@]}]}"); done
   (IFS=,; echo "${mine[*]}")
 }
 
