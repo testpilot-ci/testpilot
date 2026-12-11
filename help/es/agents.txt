@@ -20,8 +20,7 @@ instrucciones, como AGENTS.md.
 Muchos a la vez
 
 Con docker.sh, los agentes pueden probar a la vez tantas cosas como
-quepan en la máquina anfitriona. Con qemu.sh, cada grupo prueba una a la
-vez.
+quepan en el anfitrión. Con qemu.sh, cada grupo prueba una a la vez.
 
 Cualquier sistema
 
@@ -44,5 +43,5 @@ El comando ve los archivos que envías y nada más de lo tuyo. Tiene la
 misma red que las tareas del grupo.
 
 El agente se ejecuta fuera de la máquina, como quien lo inició. Quien
-puede usar Docker controla toda la máquina anfitriona, así que es mejor
-Docker sin root o qemu.sh. hyperv.ps1 aún no puede probar cosas.
+puede usar Docker controla todo el anfitrión, así que es mejor Docker
+sin root o qemu.sh. hyperv.ps1 aún no puede probar cosas.

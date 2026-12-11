@@ -85,7 +85,7 @@ Turn on Hyper-V. Download Testpilot, in PowerShell as administrator.
     tar -xf testpilot-windows-amd64.zip
     Move-Item testpilot-windows-amd64 C:\testpilot
     cd C:\testpilot
-    mkdir pools, images
+    mkdir pools
     copy deploy\pools\windows-hyperv.env pools
 
 Make an image, as testpilot help images explains, and set DISK in the
@@ -109,7 +109,7 @@ without a browser, connect from one that has it with this first.
 
     ssh -L 8066:127.0.0.1:8066 my-server
 
-For more machines, copy host.env to each one, and change its paths if
+For more hosts, copy host.env to each one, and change its paths if
 they differ. Give each its own app.pem, made under Private keys in the
 App's settings on GitHub.
 

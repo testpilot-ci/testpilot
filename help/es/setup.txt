@@ -85,7 +85,7 @@ Activa Hyper-V. Descarga Testpilot en PowerShell, como administrador.
     tar -xf testpilot-windows-amd64.zip
     Move-Item testpilot-windows-amd64 C:\testpilot
     cd C:\testpilot
-    mkdir pools, images
+    mkdir pools
     copy deploy\pools\windows-hyperv.env pools
 
 Crea una imagen, como explica testpilot help images, y ponla en DISK en
@@ -109,9 +109,9 @@ máquina sin navegador, conéctate antes con esto desde una que lo tenga.
 
     ssh -L 8066:127.0.0.1:8066 my-server
 
-Para más máquinas, copia host.env a cada una, y cambia sus rutas si son
-distintas. Da a cada una su propio app.pem, creado en Private keys, en
-la configuración de la App en GitHub.
+Para más anfitriones, copia host.env a cada uno, y cambia sus rutas si
+son distintas. Da a cada uno su propio app.pem, creado en Private keys,
+en la configuración de la App en GitHub.
 
 Con GitHub Enterprise Server, crea tú la App y rellena
 deploy/host.env.example. Necesita lectura y escritura en Self-hosted

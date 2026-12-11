@@ -38,8 +38,8 @@ Apple permite dos máquinas macOS a la vez en un Mac.
 
 Compartir archivos
 
-Las tareas pueden dejarse archivos unas a otras en una carpeta de la
-máquina anfitriona. Crea una, y dásela a un grupo.
+Las tareas pueden dejarse archivos unas a otras en una carpeta del
+anfitrión. Crea una, y dásela a un grupo.
 
     sudo install -d -m 1777 /srv/share
 
@@ -47,7 +47,7 @@ máquina anfitriona. Crea una, y dásela a un grupo.
 
 Las tareas de Linux la encuentran en /share, y las de macOS en
 /Volumes/My Shared Files/share. También puede ser almacenamiento externo
-montado en la máquina, como una unidad de red o un almacén de objetos.
+montado en el anfitrión, como una unidad de red o un almacén de objetos.
 
 Cualquier tarea del grupo puede cambiar estos archivos, así que comparte
 solo entre tareas de confianza. Usa carpetas distintas para Docker y
@@ -84,13 +84,13 @@ reanudar una guardada.
     INSTANT=on
 
 El grupo guarda una máquina en LOG_DIR la primera vez, y de nuevo cuando
-cambia DISK. La imagen debe ser Linux, del mismo tipo que la máquina
-anfitriona, con python3 y un usuario que pueda usar sudo. Las de
-build-qemu.sh lo son.
+cambia DISK. La imagen debe ser Linux, del mismo tipo que el anfitrión,
+con python3 y un usuario que pueda usar sudo. Las de build-qemu.sh lo
+son.
 
 Máquinas Arm
 
-Con qemu.sh, una máquina puede ejecutar otras de distinto tipo, aunque
+Con qemu.sh, un anfitrión puede ejecutar máquinas de otro tipo, aunque
 despacio. Crea la imagen con ARCH, y pon el mismo ARCH en el grupo.
 
     ARCH=arm64 images/build-qemu.sh vm_key arm64.qcow2
