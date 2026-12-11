@@ -16,9 +16,10 @@ $guestCmd = setting GUEST_CMD start-runner
 $vhd = Join-Path $env:TEMP "$name.vhdx"
 
 # A runner stopped by force leaves its machine behind. Remove any that an
-# earlier run of this slot left, by the name it shares with this one.
-$slot = $name -replace '-[^-]+$', '-'
-Get-VM | Where-Object { $_.Name.StartsWith($slot) } | ForEach-Object {
+# earlier run of this slot left, by the name it shares with this one. The
+# name must end right after the next word, or it is some other pool's.
+$slot = '^' + [regex]::Escape($name -replace '-[^-]+$', '-') + '[^-]+$'
+Get-VM | Where-Object { $_.Name -match $slot } | ForEach-Object {
   Stop-VM $_ -TurnOff -Force; Remove-VM $_ -Force
   Remove-Item (Join-Path $env:TEMP "$($_.Name).vhdx") -ErrorAction SilentlyContinue
 }
