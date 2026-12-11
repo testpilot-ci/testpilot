@@ -88,16 +88,15 @@ func (g *GitHub) QueueTime(ctx context.Context, rec record) (time.Duration, erro
 	return max(0, j.StartedAt.Sub(j.CreatedAt)), err
 }
 
-// JobLog returns everything a job printed.
-func (g *GitHub) JobLog(ctx context.Context, rec record) (string, error) {
+// JobLog writes everything a job printed to out, as it arrives.
+func (g *GitHub) JobLog(ctx context.Context, rec record, out io.Writer) error {
 	j, err := g.job(ctx, rec)
 	if err != nil {
-		return "", err
+		return err
 	}
 	owner, name, _ := strings.Cut(rec.Repository, "/")
-	var text string
-	_, err = g.call(ctx, "GET", fmt.Sprintf("/repos/%s/%s/actions/jobs/%d/logs", owner, url.PathEscape(name), j.ID), nil, &text)
-	return text, err
+	_, err = g.call(ctx, "GET", fmt.Sprintf("/repos/%s/%s/actions/jobs/%d/logs", owner, url.PathEscape(name), j.ID), nil, out)
+	return err
 }
 
 // job finds the job a runner ran. It needs the App to have the Actions
@@ -271,9 +270,8 @@ func (g *GitHub) do(ctx context.Context, method, path, auth string, body, out an
 	}
 	g.limit.served()
 	// GitHub sends logs as text, and everything else as JSON.
-	if text, ok := out.(*string); ok {
-		b, err := io.ReadAll(resp.Body)
-		*text = string(b)
+	if w, ok := out.(io.Writer); ok {
+		_, err := io.Copy(w, resp.Body)
 		return resp.StatusCode, err
 	}
 	if out != nil {

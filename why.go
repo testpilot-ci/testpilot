@@ -1,10 +1,12 @@
 package main
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -43,7 +45,7 @@ func showWhy(args []string) error {
 	}
 
 	fmt.Println()
-	for _, l := range lastLines(jobLog(vars, rec), 30) {
+	for _, l := range jobLines(vars, rec, 30) {
 		fmt.Println("  " + l)
 	}
 	if rec.Kept != "" {
@@ -102,9 +104,10 @@ func findRun(vars map[string]string, name string, fits func(record) bool) (recor
 	return record{}, fmt.Errorf("no such run is recorded in %s", dir)
 }
 
-// jobLog returns what a job printed, up to its error. GitHub has that. The
-// run log only has what the runner itself printed, which is the next best.
-func jobLog(vars map[string]string, rec record) string {
+// jobLines returns the last n lines of what a job printed, up to its error.
+// GitHub has that. The run log only has what the runner itself printed, which
+// is the next best. Neither is held whole, as a job may print without end.
+func jobLines(vars map[string]string, rec record, n int) []string {
 	if rec.RunID != "" && cmp.Or(vars["SERVICE"], "github") == "github" {
 		e := env{vars: vars}
 		svc := e.service()
@@ -112,33 +115,97 @@ func jobLog(vars map[string]string, rec record) string {
 		if err == nil {
 			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 			defer cancel()
-			var text string
-			if text, err = svc.(*GitHub).JobLog(ctx, rec); err == nil {
-				if i := strings.LastIndex(text, "##[error]"); i >= 0 {
-					end := strings.IndexByte(text[i:]+"\n", '\n')
-					text = text[:i+end]
-				}
-				return text
+			t := &tail{n: n, upTo: "##[error]"}
+			if err = svc.(*GitHub).JobLog(ctx, rec, t); err == nil {
+				return t.last()
 			}
 		}
 		slog.Warn("GitHub gave no log for this job, so this is the runner's own", "err", err)
 	}
-	b, err := os.ReadFile(filepath.Join(logDir(vars), rec.Log))
+	t := &tail{n: n}
+	f, err := os.Open(filepath.Join(logDir(vars), rec.Log))
+	if err == nil {
+		defer f.Close()
+		// A line of a run log is at most the 1 MB that backend reads at a
+		// time, and its time. So the last n begin within this much of its
+		// end, and the one that the reading starts inside is left out.
+		if _, err := f.Seek(-int64(n)*(1<<20+64), io.SeekEnd); err == nil {
+			t.inside = true
+		}
+		_, err = io.Copy(t, f)
+	}
 	if err != nil {
 		slog.Warn("the run log cannot be read", "err", err)
 	}
-	return string(b)
+	return t.last()
+}
+
+// lineMost is how much of one line testpilot why shows.
+const lineMost = 400
+
+// A tail keeps the last n lines of a log that is written to it, each cut at
+// lineMost, and so holds little however long the log and its lines are. With
+// upTo, they are the lines up to the last one that has it.
+type tail struct {
+	n      int
+	upTo   string
+	inside bool     // the log begins inside a line, which is not kept
+	lines  [][]byte // the last n lines, the oldest first
+	part   []byte   // the line that has not ended yet
+	held   []string // the last n lines, as they were at the last one with upTo
+}
+
+func (t *tail) Write(p []byte) (int, error) {
+	for rest := p; len(rest) > 0; {
+		line, after, ended := bytes.Cut(rest, []byte("\n"))
+		t.part = append(t.part, line[:min(len(line), lineMost-len(t.part))]...)
+		if ended {
+			t.end()
+		}
+		rest = after
+	}
+	return len(p), nil
+}
+
+// end takes the line that has just ended. It reuses the oldest line's room.
+func (t *tail) end() {
+	if t.inside {
+		t.inside, t.part = false, t.part[:0]
+		return
+	}
+	if len(t.lines) < t.n {
+		t.lines = append(t.lines, nil)
+	} else {
+		oldest := t.lines[0]
+		copy(t.lines, t.lines[1:])
+		t.lines[t.n-1] = oldest
+	}
+	last := len(t.lines) - 1
+	t.lines[last], t.part = t.part, t.lines[last][:0]
+	if t.upTo != "" && bytes.Contains(t.lines[last], []byte(t.upTo)) {
+		t.held = t.text()
+	}
 }
 
 // when matches the time at the start of a log's line.
 var when = regexp.MustCompile(`^\x{feff}?\d{4}-\d\d-\d\dT\S+ `)
 
-// lastLines returns the last n lines of a log, without their times.
-func lastLines(text string, n int) []string {
-	lines := strings.Split(strings.TrimRight(text, "\r\n"), "\n")
-	lines = lines[max(0, len(lines)-n):]
-	for i, l := range lines {
-		lines[i] = printable(when.ReplaceAllString(l, ""))
+// text returns the lines, without their times and safe to show.
+func (t *tail) text() []string {
+	lines := make([]string, len(t.lines))
+	for i, l := range t.lines {
+		lines[i] = printable(strings.ToValidUTF8(when.ReplaceAllString(string(l), ""), ""))
 	}
 	return lines
+}
+
+// last returns the lines that were kept, once the log has ended.
+func (t *tail) last() []string {
+	if len(t.part) > 0 {
+		t.end()
+	}
+	if t.held != nil {
+		return t.held
+	}
+	return t.text()
 }

@@ -43,6 +43,7 @@ type fakeGitHub struct {
 	most    int32         // the most there were at once
 	seen    []string      // every call, in order
 	refuse  []refusal     // how the next calls are turned away, one for each
+	log     string        // what a job printed, if not the usual few lines
 }
 
 // A refusal is how GitHub turns a call away. It has had too many unless the
@@ -99,6 +100,8 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		io.WriteString(w, `{"jobs": [
 			{"runner_name": null, "created_at": "2026-12-09T23:10:00Z", "started_at": "2026-12-09T23:10:01Z"},
 			{"id": 9, "runner_name": "testpilot-srv-a-linux-0-abc", "created_at": "2026-12-09T23:10:32Z", "started_at": "2026-12-09T23:15:36Z"}]}`)
+	case r.Method == "GET" && r.URL.Path == "/repos/acme/api/actions/jobs/9/logs" && f.log != "":
+		io.WriteString(w, f.log)
 	case r.Method == "GET" && r.URL.Path == "/repos/acme/api/actions/jobs/9/logs":
 		io.WriteString(w, "2026-12-09T21:19:13.1Z setting up\n2026-12-09T21:19:14.1Z \x1b[31mwent\x07 wrong\x1b[0m\n2026-12-09T21:19:15.1Z ##[error]exit code 1\n2026-12-09T21:19:16.1Z cleaning up\n")
 	case r.Method == "GET" && r.URL.Path == runners+"/downloads":
@@ -930,15 +933,63 @@ func TestWhy(t *testing.T) {
 		if err != nil || rec.Runner != c.runner {
 			t.Errorf("findRun %+v gave %q, %v", c, rec.Runner, err)
 		}
-		if got := strings.Join(lastLines(jobLog(vars, rec), 30), "|"); got != c.log {
+		if got := strings.Join(jobLines(vars, rec, 30), "|"); got != c.log {
 			t.Errorf("the log of %s is %q, want %q", c.runner, got, c.log)
 		}
 	}
 	if _, err := findRun(vars, "nobody", record.failed); err == nil {
 		t.Error("found a run by a runner that does not exist")
 	}
-	if got := lastLines("a\nb\nc\n", 2); !slices.Equal(got, []string{"b", "c"}) {
+	last := &tail{n: 2}
+	io.WriteString(last, "a\nb\nc\n")
+	if got := last.last(); !slices.Equal(got, []string{"b", "c"}) {
 		t.Errorf("the last two lines are %q", got)
+	}
+}
+
+// testpilot why holds a job's last lines and no more of its log, however long
+// the log and its lines are, be it GitHub's log or the runner's own. Here the
+// log is some 45 MB, with a line of 1 MB near its end.
+func TestWhyHoldsLittle(t *testing.T) {
+	var log strings.Builder
+	for n := range 600000 {
+		fmt.Fprintf(&log, "2026-12-09T21:19:13.1Z line %d of a job that prints a great deal\n", n)
+	}
+	log.WriteString("2026-12-09T21:19:14.1Z " + strings.Repeat("x", 1<<20) + "\n")
+	log.WriteString("2026-12-09T21:19:15.1Z ##[error]exit code 1\n2026-12-09T21:19:16.1Z cleaning up\n")
+
+	fake := &fakeGitHub{log: log.String()}
+	gh := newGitHub(t, fake)
+	dir := t.TempDir()
+	key := filepath.Join(dir, "app.pem")
+	os.WriteFile(key, pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(gh.Key)}), 0o600)
+	os.WriteFile(filepath.Join(dir, "vm.log"), []byte(fake.log), 0o600)
+	vars := map[string]string{"GITHUB_API": gh.API, "GITHUB_TARGET": "acme", "GITHUB_APP_ID": "1",
+		"GITHUB_INSTALLATION_ID": "42", "GITHUB_APP_KEY": key, "LOG_DIR": dir}
+
+	for _, c := range []struct {
+		from string
+		rec  record
+		last string // GitHub's log ends at the error, and the runner's own at its end
+	}{
+		{"GitHub", record{Runner: "srv-a-linux-0-abc", Repository: "acme/api", RunID: "42", RunAttempt: "1"}, "##[error]exit code 1"},
+		{"the run log", record{Runner: "srv-a-vm-0-abc", Log: "vm.log"}, "cleaning up"},
+	} {
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		lines := jobLines(vars, c.rec, 30)
+		runtime.ReadMemStats(&after)
+		if used := (after.TotalAlloc - before.TotalAlloc) >> 20; used > 8 {
+			t.Errorf("reading from %s took %d MB of memory", c.from, used)
+		}
+		if len(lines) != 30 || lines[29] != c.last || !strings.HasPrefix(lines[0], "line 5999") {
+			t.Fatalf("from %s came %d lines, from %.40q to %.40q", c.from, len(lines), lines[0], lines[len(lines)-1])
+		}
+		for _, line := range lines {
+			if len(line) > 500 {
+				t.Errorf("from %s came a line of %d bytes", c.from, len(line))
+			}
+		}
 	}
 }
 
