@@ -114,15 +114,18 @@ func (p *pool) once(ctx context.Context, name string, n int) error {
 	// The slot need not wait for this before it starts its next runner.
 	ctx = context.WithoutCancel(ctx)
 	p.tidying.Go(func() {
-		// The service removes a runner once its job is done. This catches
-		// the ones that never got that far.
 		ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		defer cancel()
 		reg.gone = true
-		if err := svc.Stop(ctx, reg); err != nil {
-			slog.Warn("could not delete runner", "runner", name, "err", err)
+		// GitHub removes a runner once its job is done, so only the ones
+		// that never got that far need this. Other services leave it to us.
+		gh, ok := svc.(*GitHub)
+		if removed := ok && cause == nil && !r.jobEnd.IsZero(); !removed {
+			if err := svc.Stop(ctx, reg); err != nil {
+				slog.Warn("could not delete runner", "runner", name, "err", err)
+			}
 		}
-		if gh, ok := svc.(*GitHub); ok && rec.RunID != "" && !stopped {
+		if ok && rec.RunID != "" && !stopped {
 			if d, err := gh.QueueTime(ctx, rec); err == nil {
 				ms := d.Milliseconds()
 				rec.QueueMS = &ms

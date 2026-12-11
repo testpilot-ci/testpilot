@@ -331,7 +331,8 @@ func TestRunRecord(t *testing.T) {
 }
 
 func TestRunLog(t *testing.T) {
-	gh := newGitHub(t, &fakeGitHub{})
+	fake := &fakeGitHub{}
+	gh := newGitHub(t, fake)
 	cfg := testConfig(writeScript(t,
 		`echo "Listening for Jobs"; echo "Running job: test"; echo "::testpilot:: REPOSITORY=acme/api"; echo "::testpilot:: RUN_ID=42"; echo "::testpilot:: RUN_ATTEMPT=1"; echo "boot noise" >&2; echo "Job test completed with result: Succeeded"`,
 		`"Listening for Jobs"; "Running job: test"; "::testpilot:: REPOSITORY=acme/api"; "::testpilot:: RUN_ID=42"; "::testpilot:: RUN_ATTEMPT=1"; [Console]::Error.WriteLine("boot noise"); "Job test completed with result: Succeeded"`))
@@ -347,6 +348,9 @@ func TestRunLog(t *testing.T) {
 	rec := runs[0]
 	if rec.Runner != "srv-a-linux-0-abc" || rec.Result != "Succeeded" {
 		t.Errorf("record %+v", rec)
+	}
+	if len(fake.deleted) != 0 {
+		t.Errorf("deleted %v, though GitHub removes a runner whose job is done", fake.deleted)
 	}
 	if rec.QueueMS == nil || *rec.QueueMS != 304000 {
 		t.Errorf("queue_ms %v, want 304000", rec.QueueMS)
