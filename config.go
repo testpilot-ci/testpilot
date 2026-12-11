@@ -164,7 +164,7 @@ func (e *env) service() service {
 		if err := findProgram(path); err != nil {
 			e.fail("SERVICE cannot be started (%v)", err)
 		}
-		s := script{path: path}
+		s := &script{path: path}
 		for k, v := range e.vars {
 			s.env = append(s.env, k+"="+v)
 		}

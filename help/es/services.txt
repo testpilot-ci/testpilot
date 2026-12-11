@@ -92,6 +92,10 @@ SERVICE_TOKEN como token bearer.
     DELETE /runners/NAME   eliminar el runner, o responder 404 si ya no
                            existe y 409 si está ocupado
 
+Un servicio que ha recibido demasiadas peticiones puede responder 429 y
+dar en Retry-After los segundos que quiere de calma. Testpilot lo deja
+tranquilo ese tiempo.
+
 La máquina usa la clave para recoger una tarea. Haz que cada clave sirva
 una sola vez, porque la tarea puede leerla.
 
@@ -128,11 +132,21 @@ Un grupo hace como mucho 8 llamadas a la vez a su servicio, tenga los
 runners que tenga, y las demás esperan su turno. Vale para GitHub y para
 cada script, cuyo tiempo empieza cuando le llega el turno.
 
-GitHub avisa cuando ha recibido demasiadas llamadas, con una respuesta
-403 o 429. Testpilot no le envía nada hasta la hora que indique. Si no
-indica ninguna, espera un minuto, y el doble cada vez seguida, hasta una
-hora. Los runners nuevos esperan, y testpilot status los muestra como
-waiting. Las tareas en marcha siguen. Los demás comandos dicen cuánto
-pide GitHub, y terminan.
+Un servicio puede avisar de que ha recibido demasiadas llamadas. GitHub
+lo hace con una respuesta 403 o 429, y los scripts de services cuando el
+suyo responde 429. Testpilot no le envía nada hasta la hora que indique.
+Si no indica ninguna, espera un minuto, y el doble cada vez seguida,
+hasta una hora. Los runners nuevos esperan, y testpilot status los
+muestra como waiting. Las tareas en marcha siguen. Los demás comandos
+dicen cuánto pide el servicio, y terminan.
 
-Cada grupo lo aprende por su cuenta, con una llamada que GitHub rechaza.
+Cada grupo lo aprende por su cuenta, con una llamada rechazada.
+
+Tu propio script también puede avisar. Haz que falle y que imprima esta
+línea entre sus errores, con los segundos de calma o sin nada tras el
+signo igual.
+
+    ::testpilot:: WAIT=30
+
+Los scripts de services comparten lib.sh, que debe estar en su misma
+carpeta.

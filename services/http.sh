@@ -6,8 +6,8 @@ set -euo pipefail
 url=${SERVICE_URL:?set SERVICE_URL to the address of the service}
 url=${url%/}/runners
 
-# The token goes through a file descriptor so that it never shows up in ps.
-call() { curl -sS --max-time 30 -H @<(echo "Authorization: Bearer ${SERVICE_TOKEN:-}") "$@"; }
+header="Authorization: Bearer ${SERVICE_TOKEN:-}"
+. "$(dirname "$0")/lib.sh"
 
 case ${1:-} in
   start) call -f --data-urlencode "name=$TESTPILOT_NAME" --data-urlencode "labels=$TESTPILOT_LABELS" "$url" ;;

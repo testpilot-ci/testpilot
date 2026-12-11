@@ -16,8 +16,8 @@ case $scope in
   *) echo "SERVICE_SCOPE must be groups/ID, projects/ID or instance" >&2; exit 2 ;;
 esac
 
-# The token goes through a file descriptor so that it never shows up in ps.
-call() { curl -sS --max-time 30 -H @<(echo "PRIVATE-TOKEN: $SERVICE_TOKEN") "$@"; }
+header="PRIVATE-TOKEN: $SERVICE_TOKEN"
+. "$(dirname "$0")/lib.sh"
 create() { call -f "$api/user/runners" "${owner[@]}" "$@"; }
 
 case ${1:-} in
