@@ -121,3 +121,9 @@ Tiene un minuto para start y para stop, medio minuto para check y para
 un stop con TESTPILOT_GONE, y ningún límite para setup. Debe salir con
 un error si algo va mal. Eliminar un runner que ya no existe no es un
 error.
+
+Servicios ocupados
+
+Un grupo hace como mucho 8 llamadas a la vez a su servicio, tenga los
+runners que tenga, y las demás esperan su turno. Vale para GitHub y para
+cada script, cuyo tiempo empieza cuando le llega el turno.
