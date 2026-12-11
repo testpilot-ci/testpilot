@@ -3,6 +3,7 @@ package main
 import (
 	"archive/tar"
 	"cmp"
+	"context"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
@@ -181,6 +182,30 @@ func TestJobTimeout(t *testing.T) {
 	}
 	if d := time.Since(start); d > 10*time.Second {
 		t.Errorf("backend took %v to stop", d)
+	}
+}
+
+// A job that ran too long is the job's fault, so its slot does not pause.
+func TestTimeoutIsNotAFailure(t *testing.T) {
+	fake := &fakeGitHub{}
+	cfg := testConfig(writeScript(t, `echo "Running job: test"; sleep 60`, `"Running job: test"; Start-Sleep 60`))
+	cfg.Timeout, cfg.Retry = 200*time.Millisecond, time.Hour
+	p := newPool(cfg, newGitHub(t, fake))
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan bool)
+	go func() { p.keepAlive(ctx, 0); close(done) }()
+	created := func() int { fake.mu.Lock(); defer fake.mu.Unlock(); return fake.created }
+	for range 200 {
+		if created() >= 2 {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	cancel()
+	<-done
+	p.tidying.Wait()
+	if created() < 2 {
+		t.Error("the slot paused after a job ran too long")
 	}
 }
 
