@@ -127,3 +127,12 @@ Servicios ocupados
 Un grupo hace como mucho 8 llamadas a la vez a su servicio, tenga los
 runners que tenga, y las demás esperan su turno. Vale para GitHub y para
 cada script, cuyo tiempo empieza cuando le llega el turno.
+
+GitHub avisa cuando ha recibido demasiadas llamadas, con una respuesta
+403 o 429. Testpilot no le envía nada hasta la hora que indique. Si no
+indica ninguna, espera un minuto, y el doble cada vez seguida, hasta una
+hora. Los runners nuevos esperan, y testpilot status los muestra como
+waiting. Las tareas en marcha siguen. Los demás comandos dicen cuánto
+pide GitHub, y terminan.
+
+Cada grupo lo aprende por su cuenta, con una llamada que GitHub rechaza.

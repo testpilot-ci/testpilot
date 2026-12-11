@@ -42,13 +42,21 @@ func (p *pool) keepAlive(ctx context.Context, n int) {
 			failures = 0
 			continue
 		}
-		failures++
-		pause := min(cfg.Retry<<min(failures-1, 10), max(cfg.Retry, 10*time.Minute))
-		slog.Error("runner failed", "runner", name, "err", err, "retry_in", pause)
-		if failures == 5 {
-			slog.Error("five runners in a row have failed. Check the backend and its image with testpilot check --boot.", "pool", cfg.Pool, "slot", n)
+		var pause time.Duration
+		if r, ok := errors.AsType[resting](err); ok {
+			// Nor does a service that has had too many calls. The slot
+			// leaves it alone for as long as it asked.
+			pause = time.Until(r.until)
+			p.set(n, slot{State: "waiting", Since: time.Now()})
+		} else {
+			failures++
+			pause = min(cfg.Retry<<min(failures-1, 10), max(cfg.Retry, 10*time.Minute))
+			slog.Error("runner failed", "runner", name, "err", err, "retry_in", pause)
+			if failures == 5 {
+				slog.Error("five runners in a row have failed. Check the backend and its image with testpilot check --boot.", "pool", cfg.Pool, "slot", n)
+			}
+			p.set(n, slot{State: "failed", Since: time.Now(), Runner: name})
 		}
-		p.set(n, slot{State: "failed", Since: time.Now(), Runner: name})
 		select {
 		case <-ctx.Done():
 		case <-p.draining.Done():
