@@ -361,17 +361,44 @@ func TestOutputLimit(t *testing.T) {
 		t.Skip("PowerShell takes too long to print this much")
 	}
 	gh := newGitHub(t, &fakeGitHub{})
-	cfg := testConfig(writeScript(t, `echo "Running job: test"; yes "$(printf %01000d 0)" | head -n 12000; echo "Job test completed with result: Failed"`, ""))
-	cfg.LogDir, cfg.LogSize = t.TempDir(), 10<<20
-	if err := once(t, newPool(cfg, gh), "loud", 0); err != nil {
+	// What is printed goes to a file here, to be measured.
+	printed, err := os.Create(filepath.Join(t.TempDir(), "printed"))
+	if err != nil {
 		t.Fatal(err)
 	}
-	runs, _ := recentRuns(cfg.LogDir, 1)
-	if len(runs) != 1 || runs[0].Result != "Failed" {
-		t.Fatalf("the runs are %+v", runs)
-	}
-	if fi, err := os.Stat(filepath.Join(cfg.LogDir, runs[0].Log)); err != nil || fi.Size() < cfg.LogSize || fi.Size() > cfg.LogSize*11/10 {
-		t.Errorf("the log has %d bytes, %v", fi.Size(), err)
+	defer func(out *os.File, most int64) { os.Stdout, maxPrinted = out, most }(os.Stdout, maxPrinted)
+	os.Stdout, maxPrinted = printed, 64<<10
+
+	// Each prints some 12 MB, which is twelve times LOG_SIZE here.
+	for name, noise := range map[string]string{
+		"long lines":       `yes "$(printf %01000d 0)" | head -n 12000`,
+		"empty lines":      `yes '' | head -n 460000`,
+		"one endless line": `head -c 12000000 /dev/zero | tr '\0' x; echo`,
+		"binary":           `head -c 12000000 /dev/urandom; echo`,
+	} {
+		cfg := testConfig(writeScript(t, `echo "Running job: test"; `+noise+`; echo "Job test completed with result: Failed"`, ""))
+		cfg.LogDir, cfg.LogSize = t.TempDir(), 1<<20
+		printed.Truncate(0)
+		printed.Seek(0, io.SeekStart)
+		if err := once(t, newPool(cfg, gh), "loud", 0); err != nil {
+			t.Fatal(err)
+		}
+		// What comes after the cut is still read.
+		runs, _ := recentRuns(cfg.LogDir, 1)
+		if len(runs) != 1 || runs[0].Result != "Failed" {
+			t.Fatalf("with %s the runs are %+v", name, runs)
+		}
+		log, err := os.ReadFile(filepath.Join(cfg.LogDir, runs[0].Log))
+		if size := int64(len(log)); err != nil || size > cfg.LogSize || (name != "one endless line" && size < cfg.LogSize*9/10) {
+			t.Errorf("with %s the log has %d bytes, %v", name, size, err)
+		}
+		if n := strings.Count(string(log), "LOG_SIZE"); n != 1 || !strings.Contains(string(log), "# finished") {
+			t.Errorf("with %s the log says %d times that it was cut, and ends %q", name, n, log[max(0, len(log)-200):])
+		}
+		// One line may pass the most, and one more says so.
+		if fi, _ := printed.Stat(); fi.Size() < maxPrinted || fi.Size() > maxPrinted+2<<20 {
+			t.Errorf("with %s %d bytes were printed", name, fi.Size())
+		}
 	}
 }
 

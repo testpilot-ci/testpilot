@@ -26,8 +26,8 @@ var (
 )
 
 // maxPrinted is how much of a runner's output is printed, so that a job cannot
-// fill the disk with it.
-const maxPrinted = 10 << 20
+// fill the disk with it. One line may pass it, and only the tests change it.
+var maxPrinted int64 = 10 << 20
 
 // keepAlive keeps one slot filled with a runner until ctx is cancelled or the
 // pool drains. The pause after a failure doubles each time, up to ten
@@ -84,22 +84,24 @@ func (p *pool) once(ctx context.Context, name string, n int) error {
 	go p.retire(ctx, stop, reg, n)
 
 	r := newRun(cfg, name, n)
-	log := openRunLog(cfg.LogDir, r)
+	log := openRunLog(cfg.LogDir, cfg.LogSize, r)
 	slog.Info("runner started", "runner", name)
 	var limit *time.Timer
-	size := int64(0)
+	printed := int64(0)
 	err = backend(ctx, cfg, name, reg.key, n, func(s string) {
 		r.line(s)
 		if limit == nil && !r.job.IsZero() {
 			limit = time.AfterFunc(cfg.Timeout, func() { stop(errTimeout) })
 		}
 		p.set(n, r.slot())
-		size += int64(len(s))
-		if cfg.LogSize == 0 || size < cfg.LogSize {
-			log.line(s)
-		}
-		if size < maxPrinted {
-			fmt.Printf("[%s] %s\n", name, s)
+		log.line(s)
+		// Both count what is written, as a line costs more than its own
+		// length and a job may print empty ones without end.
+		if printed < maxPrinted {
+			wrote, _ := fmt.Printf("[%s] %s\n", name, s)
+			if printed += int64(wrote); printed >= maxPrinted {
+				fmt.Printf("[%s] this runner has printed %d MB, and the rest is not shown here\n", name, maxPrinted>>20)
+			}
 		}
 	})
 	if limit != nil {
