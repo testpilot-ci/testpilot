@@ -1,8 +1,9 @@
 #!/usr/sbin/nft -f
 # Keeps runners off the local network and off this host, so that a job can
 # reach the internet and nothing else. testpilot@.service loads it whenever a
-# pool starts. Containers are known by their bridge, tp0. QEMU guests are known by their owner, because user
-# mode networking runs inside the qemu process as the testpilot user.
+# pool starts. Containers are known by their bridge, tp0. QEMU guests are known
+# by their owner, because user mode networking runs inside the qemu process as
+# the testpilot user.
 
 define private4 = { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, 169.254.0.0/16 }
 define private6 = { fc00::/7, fe80::/10 }
@@ -37,8 +38,7 @@ table inet testpilot {
     ct state established,related accept
     meta l4proto { tcp, udp } th dport 53 accept
     ip daddr 127.0.0.0/8 tcp dport 2200-2999 accept   # testpilot reaching guest sshd
-    ip daddr 127.0.0.0/8 drop
-    ip6 daddr ::1 drop
+    fib daddr type local drop   # every address this host has
     ip daddr $private4 drop
     ip6 daddr $private6 drop
   }
