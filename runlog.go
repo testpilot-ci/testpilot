@@ -256,20 +256,22 @@ func recentRuns(dir string, n int) ([]record, error) {
 	}
 	var recs []record
 	for i := len(days) - 1; i >= 0 && len(recs) < n; i-- {
-		b, err := os.ReadFile(filepath.Join(dir, days[i].Name(), "runs.jsonl"))
-		if err != nil {
-			continue
-		}
-		var day []record
-		for line := range bytes.Lines(b) {
-			var rec record
-			if json.Unmarshal(line, &rec) == nil {
-				day = append(day, rec)
-			}
-		}
-		recs = append(day, recs...)
+		recs = append(dayRuns(dir, days[i].Name()), recs...)
 	}
 	return recs[max(0, len(recs)-n):], nil
+}
+
+// dayRuns returns the records of one day in dir, oldest first.
+func dayRuns(dir, day string) []record {
+	b, _ := os.ReadFile(filepath.Join(dir, day, "runs.jsonl"))
+	var recs []record
+	for line := range bytes.Lines(b) {
+		var rec record
+		if json.Unmarshal(line, &rec) == nil {
+			recs = append(recs, rec)
+		}
+	}
+	return recs
 }
 
 // pruneLoop deletes old run logs, now and every ten minutes.

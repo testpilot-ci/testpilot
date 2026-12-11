@@ -832,6 +832,46 @@ func TestWhy(t *testing.T) {
 	}
 }
 
+// testpilot why reads no day older than the one that has the run. Reading a
+// pipe that nobody writes to never ends, so the oldest day here is one.
+func TestWhyReadsNoOlderDay(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows has no mkfifo")
+	}
+	dir := t.TempDir()
+	for day, runs := range map[string]string{
+		"2026-12-08": "",
+		"2026-12-09": `{"runner":"srv-a-linux-0-abc","error":"it broke"}`,
+		"2026-12-10": `{"runner":"srv-a-linux-0-def","result":"Succeeded"}`,
+	} {
+		os.Mkdir(filepath.Join(dir, day), 0o700)
+		if runs != "" {
+			os.WriteFile(filepath.Join(dir, day, "runs.jsonl"), []byte(runs+"\n"), 0o600)
+		}
+	}
+	oldest := filepath.Join(dir, "2026-12-08", "runs.jsonl")
+	if err := exec.Command("mkfifo", oldest).Run(); err != nil {
+		t.Fatal(err)
+	}
+	found := make(chan string, 1)
+	go func() {
+		rec, _ := findRun(map[string]string{"LOG_DIR": dir}, "", record.failed)
+		found <- rec.Runner
+	}()
+	select {
+	case runner := <-found:
+		if runner != "srv-a-linux-0-abc" {
+			t.Errorf("found the run of %q", runner)
+		}
+	case <-time.After(3 * time.Second):
+		t.Error("read a day older than the one that has the run")
+		// A writer lets the reader go.
+		if f, err := os.OpenFile(oldest, os.O_WRONLY, 0); err == nil {
+			f.Close()
+		}
+	}
+}
+
 // A backend knows that a job failed by what its runner prints.
 func TestPassing(t *testing.T) {
 	if runtime.GOOS == "windows" {

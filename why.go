@@ -6,11 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"math"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -84,17 +84,19 @@ func splitName(args []string) (name string, files []string) {
 }
 
 // findRun returns the newest run that fits, out of those by the named runner
-// if there is a name, and by the pool if the settings have one.
+// if there is a name, and by the pool if the settings have one. It reads the
+// days from the newest back, and none older than the one that has the run.
 func findRun(vars map[string]string, name string, fits func(record) bool) (record, error) {
 	dir := logDir(vars)
-	runs, err := recentRuns(dir, math.MaxInt)
+	days, err := os.ReadDir(dir)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return record{}, err
 	}
-	for i := len(runs) - 1; i >= 0; i-- {
-		r := runs[i]
-		if fits(r) && (name == "" || r.Runner == name) && (vars["POOL"] == "" || r.Pool == vars["POOL"]) {
-			return r, nil
+	for _, day := range slices.Backward(days) {
+		for _, r := range slices.Backward(dayRuns(dir, day.Name())) {
+			if fits(r) && (name == "" || r.Runner == name) && (vars["POOL"] == "" || r.Pool == vars["POOL"]) {
+				return r, nil
+			}
 		}
 	}
 	return record{}, fmt.Errorf("no such run is recorded in %s", dir)
