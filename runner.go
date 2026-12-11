@@ -83,6 +83,9 @@ func (p *pool) once(ctx context.Context, name string, n int) error {
 	defer stop(nil)
 	go p.retire(ctx, stop, reg, n)
 
+	if p.swept.CompareAndSwap(false, true) {
+		cfg.Env = slices.Concat(cfg.Env, []string{"TESTPILOT_SWEEP=yes"})
+	}
 	r := newRun(cfg, name, n)
 	log := openRunLog(cfg.LogDir, cfg.LogSize, r)
 	slog.Info("runner started", "runner", name)

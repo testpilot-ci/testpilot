@@ -1033,6 +1033,55 @@ func TestWhyReadsNoOlderDay(t *testing.T) {
 	}
 }
 
+// The first machine a pool makes after it starts is told so, and no other
+// is. That is when a backend removes what an earlier run of the pool left.
+func TestSweepIsToldOnce(t *testing.T) {
+	gh := newGitHub(t, &fakeGitHub{})
+	told := filepath.Join(t.TempDir(), "told")
+	cfg := testConfig(writeScript(t, `echo "Running job: test"; echo "$TESTPILOT_SLOT ${TESTPILOT_SWEEP:-no}" >> `+told,
+		`"Running job: test"; $s = if ($env:TESTPILOT_SWEEP) { $env:TESTPILOT_SWEEP } else { 'no' }; "$env:TESTPILOT_SLOT $s" | Add-Content -Encoding ascii '`+told+`'`))
+	p := newPool(cfg, gh)
+	for _, slot := range []int{1, 0, 1} {
+		if err := once(t, p, "srv-a-linux-x-abc", slot); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, _ := os.ReadFile(told); strings.Join(strings.Fields(string(got)), " ") != "1 yes 0 no 1 no" {
+		t.Errorf("the backends were told %q", got)
+	}
+	// A pool that starts again tells its first machine again.
+	once(t, newPool(cfg, gh), "srv-a-linux-x-abc", 0)
+	if got, _ := os.ReadFile(told); !strings.HasSuffix(strings.Join(strings.Fields(string(got)), " "), "0 yes") {
+		t.Errorf("the backends were told %q", got)
+	}
+}
+
+// A backend marks what it makes with who made it, and what is left is what
+// bears the mark of a backend of this host that no longer runs. The number of
+// a process is not enough, as another may have it by then.
+func TestMark(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the backends need bash")
+	}
+	out, err := exec.Command("bash", "-c", `. backends/lib.sh
+		say() { if left "$2"; then echo "$1 left"; else echo "$1 not"; fi; if runs "$2"; then echo "$1 runs"; else echo "$1 stopped"; fi; }
+		say mine "$(mark)"
+		sleep 30 & other=$!
+		theirs=$(mark $other)
+		say live "$theirs"
+		kill $other; wait $other 2>/dev/null
+		say dead "$theirs"
+		read -r host pid began <<<"$(mark)"
+		say reused "$host $pid Thu Jan 1 00:00:00 1970"
+		say elsewhere "elsewhere $pid $began"
+		say bare "$host $pid"
+		say empty ""`).CombinedOutput()
+	want := "mine not|mine runs|live not|live runs|dead left|dead stopped|reused left|reused stopped|elsewhere not|elsewhere stopped|bare not|bare stopped|empty not|empty stopped"
+	if got := strings.ReplaceAll(strings.TrimSpace(string(out)), "\n", "|"); err != nil || got != want {
+		t.Errorf("the marks read\n%s\n%v, want\n%s", out, err, want)
+	}
+}
+
 // A backend knows that a job failed by what its runner prints.
 func TestPassing(t *testing.T) {
 	if runtime.GOOS == "windows" {

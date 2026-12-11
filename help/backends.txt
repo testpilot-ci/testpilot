@@ -113,6 +113,9 @@ along with your settings.
     TESTPILOT_NAME   a name for the machine
     TESTPILOT_KEY    the one-time key its runner needs
     TESTPILOT_SLOT   its place in the pool, counting from 0
+    TESTPILOT_SWEEP  set for the first machine after the pool starts,
+                     which is when to remove what an earlier run of
+                     the pool left behind
 
 The runner is done when the program exits. It has BOOT_TIMEOUT to print
 Listening for Jobs, as GitHub's runner does. When a job outlasts
