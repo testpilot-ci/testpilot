@@ -71,8 +71,9 @@ Después, úsala en un grupo.
     BASE_PORT=2500
 
 Las tareas se ejecutan directamente en la máquina, sin contenedores. El
-runner de Forgejo no dice si una tarea terminó bien, así que los
-registros lo dejan en blanco y KEEP no hace nada.
+runner de Forgejo nombra el repositorio de una tarea pero no la tarea, y
+no dice si terminó bien. Por eso testpilot status y los registros dejan
+en blanco la tarea y el resultado, y KEEP no hace nada.
 
 Si tu servicio git está en tu red local, las reglas del cortafuegos lo
 bloquean. Permítelo en /opt/testpilot/testpilot.nft, con esta línea
@@ -101,6 +102,12 @@ estas líneas para que Testpilot sepa cómo va.
     Listening for Jobs
     Running job: test
     Job test completed with result: Succeeded
+
+Para nombrar la tarea en testpilot status y en los registros, haz que
+imprima también estas.
+
+    ::testpilot:: REPOSITORY=my-org/app
+    ::testpilot:: JOB=test
 
 Tu propio script
 

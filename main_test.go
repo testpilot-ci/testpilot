@@ -562,6 +562,43 @@ func TestRunRecord(t *testing.T) {
 	}
 }
 
+// testpilot status names the repository and the job as the records do, from
+// what the runner of each service prints. Forgejo's names no job.
+func TestSlotNamesAsRecord(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the guest scripts need bash")
+	}
+	bin := t.TempDir()
+	here, _ := filepath.Abs("images/guest")
+	for name, prints := range map[string]string{
+		"run.sh":         `echo "Running job: build"; GITHUB_REPOSITORY=acme/api GITHUB_JOB=build "$ACTIONS_RUNNER_HOOK_JOB_STARTED"; sleep 2`,
+		"gitlab-runner":  `echo 'level=info msg="Checking for jobs... received" job=7 repo_url="https://gitlab.example.com/acme/team/api.git" job_name="build all"'`,
+		"forgejo-runner": `echo 'level=info msg="task 7 repo is acme/api https://data.forgejo.org https://forgejo.example.com"'`,
+	} {
+		os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+prints+"\n"), 0o755)
+	}
+	for _, c := range []struct{ script, key, repository, job string }{
+		{"start-runner", "jit", "acme/api", "build"},
+		{"start-gitlab", "7 tok https://gitlab.example.com", "acme/team/api", "build all"},
+		{"start-forgejo", "7 u-u tok https://forgejo.example.com self-hosted", "acme/api", ""},
+	} {
+		cmd := exec.Command("bash", filepath.Join(here, c.script))
+		cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "TMPDIR="+bin, "RUNNER_DIR="+bin,
+			"TESTPILOT_KEY="+c.key, "TESTPILOT_HOOK="+filepath.Join(here, "testpilot-job-hook.sh"), "TESTPILOT_JOB_FILE="+filepath.Join(bin, "job"))
+		out, _ := cmd.CombinedOutput()
+		r := newRun(testConfig(""), "x", 0)
+		for line := range strings.Lines(string(out)) {
+			r.line(strings.TrimSpace(line))
+		}
+		b, _ := json.Marshal(r.slot())
+		var rec record
+		json.Unmarshal(b, &rec)
+		if r.job.IsZero() || rec.Repository != c.repository || rec.Job != c.job {
+			t.Errorf("after %s the slot is %s\n%s", c.script, b, out)
+		}
+	}
+}
+
 func TestRunLog(t *testing.T) {
 	fake := &fakeGitHub{}
 	gh := newGitHub(t, fake)

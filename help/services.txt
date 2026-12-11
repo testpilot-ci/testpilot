@@ -66,9 +66,10 @@ Then use it in a pool.
     GUEST_CMD=start-forgejo
     BASE_PORT=2500
 
-Jobs run right on the machine, without containers. Forgejo's runner does
-not say whether a job passed, so the logs leave that blank and KEEP does
-nothing.
+Jobs run right on the machine, without containers. Forgejo's runner
+names a job's repository but not the job, and does not say whether it
+passed. So testpilot status and the logs leave the job and the result
+blank, and KEEP does nothing.
 
 If your git service is on your local network, the firewall rules block
 it. Allow it in /opt/testpilot/testpilot.nft, with this line above the
@@ -96,6 +97,12 @@ lines, so that Testpilot can follow along.
     Listening for Jobs
     Running job: test
     Job test completed with result: Succeeded
+
+To name the job in testpilot status and in the logs, have it print these
+too.
+
+    ::testpilot:: REPOSITORY=my-org/app
+    ::testpilot:: JOB=test
 
 Your own script
 
