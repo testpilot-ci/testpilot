@@ -13,7 +13,28 @@ vm=$TESTPILOT_NAME kept=kept-$TESTPILOT_NAME
 # testpilot open wants a shell in a copy of a machine that was kept.
 if [ "${1:-}" = open ]; then vm=open-$vm IMAGE=$kept; fi
 
-trap 'tart stop "$vm" >/dev/null 2>&1 || true; tart delete "$vm" >/dev/null 2>&1 || true; owned' EXIT
+# A runner stopped by force leaves its machine behind, which could still take
+# a job. So a pool notes each machine it makes in a folder of its own beside
+# tart's, with the mark of the backend that made it. When the pool starts,
+# those of this pool whose backend is gone are removed. A machine of testpilot
+# try or open is never noted, nor is one that is kept.
+note=
+if [ -z "${1:-}" ]; then
+  made=${TART_HOME:-$HOME/.tart}/testpilot/$POOL
+  if [ -n "${TESTPILOT_SWEEP:-}" ]; then
+    for old in "$made"/*; do
+      left "$(cat "$old" 2>/dev/null)" || continue
+      tart stop "${old##*/}" >/dev/null 2>&1 || true
+      ! tart delete "${old##*/}" >/dev/null 2>&1 || echo "removed the machine ${old##*/}, which an earlier run of this pool left behind"
+      rm -f "$old"
+    done
+  fi
+  mkdir -p "$made"
+  note=$made/$vm
+  mark > "$note"
+fi
+
+trap 'tart stop "$vm" >/dev/null 2>&1 || true; tart delete "$vm" >/dev/null 2>&1 || true; [ -z "$note" ] || rm -f "$note"; owned' EXIT
 trap 'exit 143' TERM INT
 
 tart clone "$IMAGE" "$vm"

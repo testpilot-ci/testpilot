@@ -85,10 +85,10 @@ A Mac can open a macOS machine only while it runs fewer than two.
 Left behind
 
 A pool that is stopped by force, as when the host loses power, leaves
-its containers and the disks of its virtual machines behind. With
-docker.sh and qemu.sh, the pool removes them when it next starts, and
-says so. It removes only what it made itself, and never a machine of
-testpilot try or open.
+its machines and their disks behind. The pool removes them when it next
+starts, and says so. It removes only what it made itself, and never a
+machine of testpilot try or open, or one that is kept. hyperv.ps1 does
+so for each slot as its next runner starts.
 
 Instant start
 

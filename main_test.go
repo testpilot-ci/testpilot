@@ -1394,6 +1394,117 @@ func TestQemuSweep(t *testing.T) {
 	}
 }
 
+// When a pool starts, tart.sh removes the machines that an earlier run of the
+// same pool left behind, and says so. It removes no other. Here tart keeps
+// each machine as a folder, fails as tart does for one that is not there or
+// not running, and knows no more than what tart.sh asks of it.
+func TestTartSweep(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the backends need bash")
+	}
+	bin, home := t.TempDir(), t.TempDir()
+	os.WriteFile(filepath.Join(bin, "tart"), []byte(`#!/usr/bin/env bash
+set -euo pipefail
+cd "$TART_HOME/vms"
+no() { echo "tart: $1" >&2; exit 1; }
+case $1 in
+  clone) [ $# = 3 ] && [ -d "$2" ] && [ ! -e "$3" ] || no "cannot clone $2 to $3"; mkdir "$3" ;;
+  set) [ $# = 6 ] && [ -d "$2" ] && [ "$3 $5" = "--cpu --memory" ] || no "cannot set $*" ;;
+  run) vm=${*: -1}; [ -d "$vm" ] || no "the VM $vm does not exist"; echo $$ > "$vm/runs"; exec sleep 30 ;;
+  ip) [ -e "$2/runs" ] || no "no address for $2"; echo 127.0.0.1 ;;
+  stop) [ $# = 2 ] && [ -e "$2/runs" ] || no "the VM $2 is not running"; kill "$(cat "$2/runs")" 2>/dev/null || true; rm "$2/runs" ;;
+  delete) [ $# = 2 ] && [ -d "$2" ] || no "the VM $2 does not exist"; rm -r "$2" ;;
+  rename) [ $# = 3 ] && [ -d "$2" ] && [ ! -e "$3" ] || no "cannot rename $2 to $3"; mv "$2" "$3" ;;
+  *) echo "tart: unknown command $1" >&2; exit 64 ;;
+esac
+`), 0o755)
+	// The guest's runner says what its pool has noted, and how its job went.
+	os.WriteFile(filepath.Join(bin, "ssh"), []byte(`#!/bin/sh
+case $* in *'exit 0'|*sync) ;; *) ls "$TART_HOME/testpilot/macos" > "$HOME/noted" 2>/dev/null; echo "Job test completed with result: ${RESULT:-Succeeded}" ;; esac
+`), 0o755)
+	key := filepath.Join(bin, "key")
+	os.WriteFile(key, nil, 0o600)
+	run := func(env []string, args ...string) string {
+		cmd := exec.Command("bash", append([]string{"backends/tart.sh"}, args...)...)
+		cmd.Env = append(append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "HOME="+home, "TART_HOME="+home,
+			"IMAGE=image", "SSH_KEY="+key, "POOL=macos", "SIZE=2", "TESTPILOT_SLOT=0", "TESTPILOT_KEY=k"), env...)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("tart.sh %v gave %s, %v", args, out, err)
+		}
+		return string(out)
+	}
+	live, dead := marks(t)
+	elsewhere := "elsewhere " + strings.SplitN(dead, " ", 2)[1]
+	machine := func(name, pool, mark string) {
+		os.MkdirAll(filepath.Join(home, "vms", name), 0o700)
+		if mark != "" {
+			os.MkdirAll(filepath.Join(home, "testpilot", pool), 0o700)
+			os.WriteFile(filepath.Join(home, "testpilot", pool, name), []byte(mark+"\n"), 0o600)
+		}
+	}
+	there := func() string {
+		names, _ := filepath.Glob(filepath.Join(home, "vms", "*"))
+		for i := range names {
+			names[i] = filepath.Base(names[i])
+		}
+		return strings.Join(names, " ")
+	}
+	noted := func() string {
+		b, _ := os.ReadFile(filepath.Join(home, "noted"))
+		return strings.Join(strings.Fields(string(b)), " ")
+	}
+
+	machine("image", "", "")
+	machine("srv-a-macos-0-left00", "macos", dead)
+	machine("srv-a-macos-7-left07", "macos", dead) // from when SIZE was larger
+	machine("srv-a-macos-1-alive1", "macos", live) // a second copy's
+	machine("srv-b-macos-0-other", "macos", elsewhere)
+	machine("srv-a-macos-vm-0-other", "macos-vm", dead)
+	machine("srv-a-macos-0-0-other", "macos-0", dead)
+	machine("srv-a-macos-2-atry00", "", "")      // testpilot try names its own like a slot's
+	machine("open-srv-a-macos-0-kept00", "", "") // as testpilot open names its own
+	machine("kept-srv-a-macos-0-kept00", "", "") // a machine that was kept
+	machine("a-persons-own", "", "")
+	os.WriteFile(filepath.Join(home, "testpilot", "macos", "srv-a-macos-0-nomore"), []byte(dead+"\n"), 0o600) // its machine is gone already
+	all := there()
+	stay := "a-persons-own image kept-srv-a-macos-0-kept00 open-srv-a-macos-0-kept00 srv-a-macos-0-0-other srv-a-macos-1-alive1 srv-a-macos-2-atry00 srv-a-macos-vm-0-other srv-b-macos-0-other"
+
+	// Only a pool that starts looks for what was left.
+	if out := run([]string{"TESTPILOT_NAME=srv-a-macos-0-new000"}); strings.Contains(out, "removed") || there() != all {
+		t.Errorf("a pool that was not starting removed something, %s", out)
+	}
+	out := run([]string{"TESTPILOT_NAME=srv-a-macos-0-new001", "TESTPILOT_SWEEP=yes"})
+	if strings.Count(out, "removed") != 2 || !strings.Contains(out, "removed the machine srv-a-macos-0-left00, which an earlier run of this pool left behind") || !strings.Contains(out, "srv-a-macos-7-left07") {
+		t.Errorf("the pool said %s", out)
+	}
+	if got := there(); got != stay {
+		t.Errorf("after the pool started there are\n%s, want\n%s", got, stay)
+	}
+	// While it ran, the pool had noted its own machine beside the two that
+	// are not its to remove. With nothing left it says nothing.
+	if got := noted(); got != "srv-a-macos-0-new001 srv-a-macos-1-alive1 srv-b-macos-0-other" {
+		t.Errorf("the pool had noted %q", got)
+	}
+	if out := run([]string{"TESTPILOT_NAME=srv-a-macos-0-new002", "TESTPILOT_SWEEP=yes"}); strings.Contains(out, "removed") {
+		t.Errorf("with nothing left the pool said %s", out)
+	}
+
+	// Neither a machine of testpilot try nor one that is kept is ever noted,
+	// so no pool that starts can take it for one that was left.
+	run([]string{"TESTPILOT_NAME=srv-a-macos-2-try000"}, "try", "true")
+	if got := noted(); strings.Contains(got, "try000") {
+		t.Errorf("a machine of testpilot try was noted, %q", got)
+	}
+	run([]string{"TESTPILOT_NAME=srv-a-macos-0-kept01", "RESULT=Failed", "KEEP=3"})
+	if out := run([]string{"TESTPILOT_NAME=srv-a-macos-0-new003", "TESTPILOT_SWEEP=yes"}); strings.Contains(out, "removed") || there() != strings.Replace(stay, "kept-srv-a-macos-0-kept00", "kept-srv-a-macos-0-kept00 kept-srv-a-macos-0-kept01", 1) {
+		t.Errorf("a pool that started did not leave a kept machine alone, %s\n%s", out, there())
+	}
+	if got := noted(); got != "srv-a-macos-0-new003 srv-a-macos-1-alive1 srv-b-macos-0-other" {
+		t.Errorf("at the end the pool had noted %q", got)
+	}
+}
+
 // A backend knows that a job failed by what its runner prints.
 func TestPassing(t *testing.T) {
 	if runtime.GOOS == "windows" {
