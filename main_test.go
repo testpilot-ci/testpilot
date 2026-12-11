@@ -1348,10 +1348,12 @@ func TestServiceScript(t *testing.T) {
 		`echo "$1 $TESTPILOT_NAME labels=$TESTPILOT_LABELS key=$TESTPILOT_KEY gone=$TESTPILOT_GONE $SERVICE_TOKEN" >> `+calls+`
 		[ "$1" = stop ] && [ "$IMAGE" = busy ] && { echo "the runner is busy" >&2; exit 1; }
 		[ "$IMAGE" = full ] && { echo "::testpilot:: WAIT=90" >&2; exit 1; }
+		[ "$IMAGE" = loud ] && { head -c 5000000 /dev/zero | tr '\0' x; head -c 5000000 /dev/zero | tr '\0' x >&2; exit; }
 		[ "$1" = stop ] || echo "one job key"`,
 		`"$($args[0]) $env:TESTPILOT_NAME labels=$env:TESTPILOT_LABELS key=$env:TESTPILOT_KEY gone=$env:TESTPILOT_GONE $env:SERVICE_TOKEN" | Add-Content -Encoding ascii '`+calls+`'
 		if ($args[0] -eq 'stop' -and $env:IMAGE -eq 'busy') { [Console]::Error.WriteLine('the runner is busy'); exit 1 }
 		if ($env:IMAGE -eq 'full') { [Console]::Error.WriteLine('::testpilot:: WAIT=90'); exit 1 }
+		if ($env:IMAGE -eq 'loud') { 'x' * 5000000; [Console]::Error.WriteLine('x' * 5000000); exit }
 		if ($args[0] -ne 'stop') { 'one job key' }`)
 	t.Setenv("SERVICE_SECRET", "leaked")
 	vars := map[string]string{
@@ -1380,6 +1382,14 @@ func TestServiceScript(t *testing.T) {
 	_, svc, _ = load(vars)
 	if err := svc.Stop(t.Context(), runner{name: "x"}); err == nil || !strings.Contains(err.Error(), "the runner is busy") {
 		t.Errorf("stopping a busy runner gave %v", err)
+	}
+
+	// A script that prints without end is not held whole. A key is short,
+	// and one that is not is refused in words.
+	vars["IMAGE"] = "loud"
+	_, svc, _ = load(vars)
+	if _, err := svc.Start(t.Context(), "x", nil); err == nil || !strings.Contains(err.Error(), "printed more than 64 KB") {
+		t.Errorf("a script that printed 5 MB gave %.200v", err)
 	}
 
 	// A script says how long its service wants to be left alone.
