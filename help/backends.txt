@@ -25,6 +25,10 @@ This pool can use 16 GB of memory. Testpilot will not start a pool that
 could run the host out, and leaves a tenth for the host itself. Give all
 pools the same LOG_DIR, as that is how they find each other.
 
+Docker limits a container's memory and processes but not its disk, so a
+job in a container can fill the host's Docker storage. A virtual
+machine's disk stops at the size of its image.
+
 Two more settings keep pools out of each other's way.
 
     BASE_PORT   for qemu.sh, the first network port a pool uses

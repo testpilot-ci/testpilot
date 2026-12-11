@@ -26,6 +26,11 @@ Este grupo puede usar 16 GB de memoria. Testpilot no inicia un grupo que
 podría agotar la del anfitrión, y le deja una décima parte. Da a todos
 los grupos el mismo LOG_DIR, pues así se encuentran.
 
+Docker limita la memoria y los procesos de un contenedor, pero no su
+disco, así que una tarea en un contenedor puede llenar el almacenamiento
+de Docker del anfitrión. El disco de una máquina virtual no pasa del
+tamaño de su imagen.
+
 Dos opciones más evitan que los grupos se estorben.
 
     BASE_PORT   en qemu.sh, el primer puerto de red que usa un grupo
