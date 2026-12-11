@@ -85,7 +85,7 @@ Esto los muestra todos.
 
 Android
 
-Android necesita una máquina Linux con virtualización anidada. Guarda
+Android necesita un anfitrión Linux con virtualización anidada. Guarda
 esto como android.sh.
 
     #!/bin/bash

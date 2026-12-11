@@ -2,8 +2,8 @@ Cada tarea recibe su propia máquina, que se elimina después salvo que
 KEEP diga lo contrario. Nada pasa a la siguiente tarea.
 
 Tus secretos se quedan con Testpilot. Una tarea solo ve su propia clave,
-que sirve una vez, salvo en GitLab. Da a cada máquina su propia clave de
-la GitHub App, para poder cortar el acceso a una sin afectar a las
+que sirve una vez, salvo en GitLab. Da a cada anfitrión su propia clave
+de la GitHub App, para poder cortar el acceso a uno sin afectar a los
 demás.
 
 Testpilot no abre puertos. En Linux, un cortafuegos que se carga con
@@ -17,5 +17,5 @@ puede abrir una pull request con código que ejecutar. En la
 configuración de Actions en GitHub, exige aprobación para todos los
 colaboradores externos, y lee su código antes de aprobarlo.
 
-Quien esté en el grupo docker controla toda la máquina. Docker sin root
-lo evita.
+Quien esté en el grupo docker controla todo el anfitrión. Docker sin
+root lo evita.

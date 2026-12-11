@@ -21,7 +21,8 @@ GitHub.
     SERVICE_SCOPE=groups/1234
 
 SERVICE_SCOPE puede ser groups/ID, projects/ID, o instance para todo un
-servidor, que requiere un administrador. La máquina necesita curl y jq.
+servidor, que requiere un administrador. El anfitrión necesita curl y
+jq.
 
 Crea una imagen con el runner de GitLab.
 
@@ -55,7 +56,7 @@ lugar de las opciones de GitHub.
     SERVICE_SCOPE=orgs/my-org
 
 SERVICE_SCOPE puede ser orgs/NAME, repos/OWNER/REPO, user, o admin para
-todo el servidor. La máquina necesita curl y jq.
+todo el servidor. El anfitrión necesita curl y jq.
 
 Crea una imagen con el runner de Forgejo.
 
@@ -116,5 +117,7 @@ lo ejecuta con una de estas palabras.
             conexión con el nombre indicado e imprimir las opciones que
             necesita, una NOMBRE=valor por línea
 
-Tiene un minuto, salvo con setup, y debe salir con un error si algo va
-mal. Eliminar un runner que ya no existe no es un error.
+Tiene un minuto para start y para stop, medio minuto para check y para
+un stop con TESTPILOT_GONE, y ningún límite para setup. Debe salir con
+un error si algo va mal. Eliminar un runner que ya no existe no es un
+error.
