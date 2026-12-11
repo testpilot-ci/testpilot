@@ -38,7 +38,8 @@ func (p *pool) keepAlive(ctx context.Context, n int) {
 	for ctx.Err() == nil && p.draining.Err() == nil {
 		name := fmt.Sprintf("%s-%s-%d-%s", cfg.Host, cfg.Pool, n, strings.ToLower(rand.Text()[:6]))
 		err := p.once(ctx, name, n)
-		if err == nil || ctx.Err() != nil {
+		// A job that ran too long says nothing about the backend.
+		if err == nil || err == errTimeout || ctx.Err() != nil {
 			failures = 0
 			continue
 		}
