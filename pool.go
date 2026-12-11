@@ -139,7 +139,8 @@ func (p *pool) serve(l net.Listener) {
 		go func() {
 			defer c.Close()
 			c.SetDeadline(time.Now().Add(patience))
-			word, _ := bufio.NewReader(c).ReadString('\n')
+			// No word is longer than this, so no more is read or held.
+			word, _ := bufio.NewReader(io.LimitReader(c, int64(len("status\n")))).ReadString('\n')
 			if word == "drain\n" {
 				slog.Info("draining", "pool", p.cfg.Pool)
 				p.drain()
