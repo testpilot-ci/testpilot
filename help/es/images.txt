@@ -24,9 +24,17 @@ images/guest/setup-tools.sh al final del comando de abajo.
 
 Máquinas Linux
 
-Ejecuta esto en una máquina Linux, y pon en DISK el archivo que crea.
+Ejecuta esto en un anfitrión Linux, desde la carpeta que descargaste.
+Crea la imagen y arranca un pool que la usa.
 
-    images/build-qemu.sh vm_key ubuntu.qcow2
+    sudo apt-get install -y qemu-system-x86 qemu-utils
+    sudo mkdir -p /var/lib/testpilot/images
+    sudo images/build-qemu.sh /etc/testpilot/vm_key /var/lib/testpilot/images/ubuntu.qcow2
+    sudo chown testpilot /etc/testpilot/vm_key
+    sudo cp deploy/pools/linux-vm.env /etc/testpilot/pools/
+    sudo systemctl enable --now testpilot@linux-vm
+
+Para una imagen propia, da otro archivo a build-qemu.sh y ponlo en DISK.
 
 Máquinas macOS
 

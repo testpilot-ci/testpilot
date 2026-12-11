@@ -24,9 +24,18 @@ end of the command below.
 
 Linux machines
 
-Run this on a Linux host, then set DISK to the file it makes.
+Run this on a Linux host, from the folder you downloaded. It builds the
+image, then starts a pool that uses it.
 
-    images/build-qemu.sh vm_key ubuntu.qcow2
+    sudo apt-get install -y qemu-system-x86 qemu-utils
+    sudo mkdir -p /var/lib/testpilot/images
+    sudo images/build-qemu.sh /etc/testpilot/vm_key /var/lib/testpilot/images/ubuntu.qcow2
+    sudo chown testpilot /etc/testpilot/vm_key
+    sudo cp deploy/pools/linux-vm.env /etc/testpilot/pools/
+    sudo systemctl enable --now testpilot@linux-vm
+
+For an image of your own, give build-qemu.sh another file, and set DISK to
+it.
 
 macOS machines
 
