@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -105,11 +106,16 @@ type runner struct {
 // A script is a service reached by running a program with start, stop,
 // check or setup. See testpilot help services.
 type script struct {
-	path string
-	env  []string
+	path  string
+	env   []string
+	limit limit
 }
 
-func (s script) Start(ctx context.Context, name string, labels []string) (runner, error) {
+// waitLine begins the line a script prints among its errors when its service
+// has had too many calls. The seconds to stay away follow, if it said.
+const waitLine = "::testpilot:: WAIT="
+
+func (s *script) Start(ctx context.Context, name string, labels []string) (runner, error) {
 	key, err := s.run(ctx, "start", "TESTPILOT_NAME="+name, "TESTPILOT_LABELS="+strings.Join(labels, ","))
 	if err == nil && key == "" {
 		err = fmt.Errorf("%s start printed nothing", s.path)
@@ -120,7 +126,7 @@ func (s script) Start(ctx context.Context, name string, labels []string) (runner
 	return runner{name: name, key: key}, err
 }
 
-func (s script) Stop(ctx context.Context, r runner) error {
+func (s *script) Stop(ctx context.Context, r runner) error {
 	vars := []string{"TESTPILOT_NAME=" + r.name, "TESTPILOT_KEY=" + r.key}
 	if r.gone {
 		vars = append(vars, "TESTPILOT_GONE=yes")
@@ -129,11 +135,14 @@ func (s script) Stop(ctx context.Context, r runner) error {
 	return err
 }
 
-func (s script) Check(ctx context.Context) (string, error) {
+func (s *script) Check(ctx context.Context) (string, error) {
 	return s.run(ctx, "check")
 }
 
-func (s script) run(ctx context.Context, verb string, vars ...string) (string, error) {
+func (s *script) run(ctx context.Context, verb string, vars ...string) (string, error) {
+	if err := s.limit.check(); err != nil {
+		return "", err
+	}
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
 	cmd := command(ctx, s.path, verb)
@@ -143,9 +152,14 @@ func (s script) run(ctx context.Context, verb string, vars ...string) (string, e
 	out, err := cmd.Output()
 	if exit, ok := errors.AsType[*exec.ExitError](err); ok {
 		err = fmt.Errorf("%w\n%s", err, bytes.TrimSpace(exit.Stderr))
+		if _, said, ok := strings.Cut(string(exit.Stderr), waitLine); ok {
+			secs, _ := strconv.Atoi(strings.TrimSpace(strings.SplitN(said, "\n", 2)[0]))
+			err = fmt.Errorf("%w\n%w", s.limit.rest(time.Duration(secs)*time.Second), err)
+		}
 	}
 	if err != nil {
-		err = fmt.Errorf("%s %s failed, %w", s.path, verb, err)
+		return "", fmt.Errorf("%s %s failed, %w", s.path, verb, err)
 	}
-	return strings.TrimSpace(string(out)), err
+	s.limit.served()
+	return strings.TrimSpace(string(out)), nil
 }

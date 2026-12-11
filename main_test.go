@@ -1115,9 +1115,11 @@ func TestServiceScript(t *testing.T) {
 	path := writeScript(t,
 		`echo "$1 $TESTPILOT_NAME labels=$TESTPILOT_LABELS key=$TESTPILOT_KEY gone=$TESTPILOT_GONE $SERVICE_TOKEN" >> `+calls+`
 		[ "$1" = stop ] && [ "$IMAGE" = busy ] && { echo "the runner is busy" >&2; exit 1; }
+		[ "$IMAGE" = full ] && { echo "::testpilot:: WAIT=90" >&2; exit 1; }
 		[ "$1" = stop ] || echo "one job key"`,
 		`"$($args[0]) $env:TESTPILOT_NAME labels=$env:TESTPILOT_LABELS key=$env:TESTPILOT_KEY gone=$env:TESTPILOT_GONE $env:SERVICE_TOKEN" | Add-Content -Encoding ascii '`+calls+`'
 		if ($args[0] -eq 'stop' -and $env:IMAGE -eq 'busy') { [Console]::Error.WriteLine('the runner is busy'); exit 1 }
+		if ($env:IMAGE -eq 'full') { [Console]::Error.WriteLine('::testpilot:: WAIT=90'); exit 1 }
 		if ($args[0] -ne 'stop') { 'one job key' }`)
 	t.Setenv("SERVICE_SECRET", "leaked")
 	vars := map[string]string{
@@ -1147,16 +1149,41 @@ func TestServiceScript(t *testing.T) {
 	if err := svc.Stop(t.Context(), runner{name: "x"}); err == nil || !strings.Contains(err.Error(), "the runner is busy") {
 		t.Errorf("stopping a busy runner gave %v", err)
 	}
+
+	// A script says how long its service wants to be left alone.
+	vars["IMAGE"] = "full"
+	_, svc, _ = load(vars)
+	_, err = svc.Check(t.Context())
+	if r, ok := errors.AsType[resting](err); !ok || time.Until(r.until) < 89*time.Second || time.Until(r.until) > 100*time.Second {
+		t.Errorf("a script whose service asked for 90 seconds gave %v", err)
+	}
 }
 
-// fakeService answers as Forgejo and GitLab do, and as http.sh expects.
-func fakeService(t *testing.T) (url string, busy *atomic.Bool) {
-	busy = new(atomic.Bool)
+// A fakeService answers as Forgejo and GitLab do, and as http.sh expects.
+type fakeService struct {
+	url    string
+	busy   atomic.Bool
+	asked  atomic.Int32 // requests it has seen
+	refuse atomic.Int32 // the status to turn the next one away with
+	after  string       // the Retry-After that goes with it
+}
+
+func newService(t *testing.T) *fakeService {
+	f := &fakeService{}
+	busy := &f.busy
 	var gone atomic.Bool
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		f.asked.Add(1)
 		a := cmp.Or(r.Header.Get("Authorization"), r.Header.Get("PRIVATE-TOKEN"))
 		if a != "Bearer s3cret" && a != "token s3cret" && a != "s3cret" {
 			http.Error(w, "bad token", http.StatusUnauthorized)
+			return
+		}
+		if status := f.refuse.Swap(0); status != 0 {
+			if f.after != "" {
+				w.Header().Set("Retry-After", f.after)
+			}
+			http.Error(w, "slow down", int(status))
 			return
 		}
 		forgejo := strings.HasPrefix(r.URL.Path, "/api/v1/orgs/acme/actions/runners")
@@ -1198,7 +1225,8 @@ func fakeService(t *testing.T) (url string, busy *atomic.Bool) {
 		}
 	}))
 	t.Cleanup(srv.Close)
-	return srv.URL, busy
+	f.url = srv.URL
+	return f
 }
 
 // Every script in services must do what Testpilot asks of it.
@@ -1213,38 +1241,83 @@ func TestServices(t *testing.T) {
 	}
 	scopes := map[string]string{"forgejo.sh": "orgs/acme", "gitlab.sh": "groups/7"}
 	paths, _ := filepath.Glob("services/*.sh")
+	// lib.sh is what the others share.
+	paths = slices.DeleteFunc(paths, func(p string) bool { return filepath.Base(p) == "lib.sh" })
 	if len(paths) != len(keys) {
 		t.Errorf("services holds %v, and only %d of them are tested", paths, len(keys))
 	}
+	restFor = 300 * time.Millisecond
+	defer func() { restFor = time.Minute }()
+	// The scripts are tried side by side, as each waits a while.
+	var wg sync.WaitGroup
+	defer wg.Wait()
 	for _, path := range paths {
-		url, busy := fakeService(t)
-		s := script{path, []string{"SERVICE_URL=" + url + "/", "SERVICE_TOKEN=s3cret", "SERVICE_SCOPE=" + scopes[filepath.Base(path)]}}
-		ctx := t.Context()
+		wg.Go(func() {
+			fake := newService(t)
+			url, busy := fake.url, &fake.busy
+			s := script{path: path, env: []string{"SERVICE_URL=" + url + "/", "SERVICE_TOKEN=s3cret", "SERVICE_SCOPE=" + scopes[filepath.Base(path)]}}
+			ctx := t.Context()
 
-		r, err := s.Start(ctx, "srv-a-linux-0-abc", []string{"self-hosted", "my label"})
-		if want := strings.Replace(keys[filepath.Base(path)], "URL", url, 1); err != nil || r.key != want {
-			t.Errorf("%s start gave %q, %v, want %q", path, r.key, err, want)
-		}
-		busy.Store(true)
-		if s.Stop(ctx, r) == nil {
-			t.Errorf("%s stopped a busy runner", path)
-		}
-		busy.Store(false)
-		for range 2 {
-			if err := s.Stop(ctx, r); err != nil {
-				t.Errorf("%s stop gave %v", path, err)
+			// A service that has had too many requests is left alone for as
+			// long as it asks, or as long as Testpilot does by itself.
+			for _, after := range []string{"1", ""} {
+				fake.after = after
+				fake.refuse.Store(http.StatusTooManyRequests)
+				start, asked := time.Now(), fake.asked.Load()
+				var err error
+				if after == "" {
+					err = s.Stop(ctx, runner{name: "srv-a-linux-0-abc", key: "7 u-u tok"})
+				} else {
+					_, err = s.Start(ctx, "srv-a-linux-0-abc", nil)
+				}
+				if !errors.As(err, &resting{}) {
+					t.Errorf("%s gave %v when its service had too many requests", path, err)
+				}
+				if _, err := s.Check(ctx); !errors.As(err, &resting{}) || fake.asked.Load() != asked+1 {
+					t.Errorf("%s then gave %v, and its service saw %d more requests, want 1", path, err, fake.asked.Load()-asked)
+				}
+				for s.limit.check() != nil {
+					time.Sleep(10 * time.Millisecond)
+				}
+				want := restFor
+				if after != "" {
+					want = time.Second
+				}
+				if d := time.Since(start); d < want {
+					t.Errorf("%s left its service alone for %v, want %v", path, d, want)
+				}
 			}
-		}
-		if _, err := s.Check(ctx); err != nil {
-			t.Errorf("%s check gave %v", path, err)
-		}
-		s.env[1] = "SERVICE_TOKEN=wrong"
-		if _, err := s.Start(ctx, "x", nil); err == nil {
-			t.Errorf("%s start accepted a bad token", path)
-		}
-		if _, err := s.Check(ctx); err == nil {
-			t.Errorf("%s check accepted a bad token", path)
-		}
+			// One that fails some other way is not.
+			fake.refuse.Store(http.StatusServiceUnavailable)
+			if _, err := s.Check(ctx); err == nil || errors.As(err, &resting{}) {
+				t.Errorf("%s check gave %v when its service was down", path, err)
+			}
+
+			r, err := s.Start(ctx, "srv-a-linux-0-abc", []string{"self-hosted", "my label"})
+			if want := strings.Replace(keys[filepath.Base(path)], "URL", url, 1); err != nil || r.key != want {
+				t.Errorf("%s start gave %q, %v, want %q", path, r.key, err, want)
+			}
+			busy.Store(true)
+			if s.Stop(ctx, r) == nil {
+				t.Errorf("%s stopped a busy runner", path)
+			}
+			busy.Store(false)
+			for range 2 {
+				if err := s.Stop(ctx, r); err != nil {
+					t.Errorf("%s stop gave %v", path, err)
+				}
+			}
+			if _, err := s.Check(ctx); err != nil {
+				t.Errorf("%s check gave %v", path, err)
+			}
+			s.env[1] = "SERVICE_TOKEN=wrong"
+			if _, err := s.Start(ctx, "x", nil); err == nil {
+				t.Errorf("%s start accepted a bad token", path)
+			}
+			if _, err := s.Check(ctx); err == nil {
+				t.Errorf("%s check accepted a bad token", path)
+			}
+		})
 	}
 }
 

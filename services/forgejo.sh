@@ -8,8 +8,8 @@ url=${SERVICE_URL:?set SERVICE_URL to the address of Forgejo}
 url=${url%/}
 runners=$url/api/v1/${SERVICE_SCOPE:?set SERVICE_SCOPE, such as orgs/NAME}/actions/runners
 
-# The token goes through a file descriptor so that it never shows up in ps.
-call() { curl -sS --max-time 30 -H @<(echo "Authorization: token $SERVICE_TOKEN") -H 'Content-Type: application/json' "$@"; }
+header="Authorization: token $SERVICE_TOKEN"$'\n'"Content-Type: application/json"
+. "$(dirname "$0")/lib.sh"
 
 case ${1:-} in
   start)

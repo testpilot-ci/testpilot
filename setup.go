@@ -52,7 +52,7 @@ func setup(args []string) error {
 	if service, target := args[0], args[1]; service == "github" {
 		lines, err = setupGitHub(ctx, target, dir)
 	} else {
-		lines, err = script{path: service}.setup(ctx, target)
+		lines, err = (&script{path: service}).setup(ctx, target)
 	}
 	if err != nil {
 		return err
@@ -67,7 +67,7 @@ func setup(args []string) error {
 
 // setup runs a service script with the word setup. The script can talk to the
 // user over standard error and input, and prints the settings it wants.
-func (s script) setup(ctx context.Context, target string) ([]string, error) {
+func (s *script) setup(ctx context.Context, target string) ([]string, error) {
 	path, err := filepath.Abs(s.path)
 	if err != nil {
 		return nil, err

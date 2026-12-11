@@ -88,6 +88,9 @@ SERVICE_TOKEN as a bearer token.
     DELETE /runners/NAME   remove the runner, or answer 404 if it is gone
                            and 409 if it is busy
 
+A service that has had too many requests can answer 429, and give the
+seconds to stay away in Retry-After. Testpilot then leaves it alone.
+
 The machine uses the key to fetch one job. Make each key work only once,
 because the job can read it.
 
@@ -130,11 +133,21 @@ A pool makes at most 8 calls to its service at once, however many
 runners it keeps, and the rest wait for their turn. That goes for GitHub
 and for every script, whose time starts when its turn comes.
 
-GitHub says so when it has had too many calls, with an answer of 403 or
+A service can say that it has had too many calls. GitHub does with an
+answer of 403 or 429, and the scripts in services do when theirs answers
 429. Testpilot then sends it nothing until the time it names. If it
 names none, that is a minute, and twice as long each time in a row, up
 to an hour. New runners wait, and testpilot status shows them as
-waiting. Jobs that are running go on. Other commands say how long GitHub
-wants, and stop.
+waiting. Jobs that are running go on. Other commands say how long the
+service wants, and stop.
 
-Each pool learns this for itself, from one call that GitHub turns away.
+Each pool learns this for itself, from one call that is turned away.
+
+Your own script can say so too. Have it fail, and print this line among
+its errors, with the seconds to stay away or with nothing after the
+equals sign.
+
+    ::testpilot:: WAIT=30
+
+The scripts in services share lib.sh, which must be in the folder they
+are in.
