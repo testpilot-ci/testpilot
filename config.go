@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -62,6 +63,9 @@ var settings = []setting{
 	{"LOG_TOTAL", "10GB", "space for all run logs, where the oldest go first, 0 for no limit"},
 	{"LOG_RETENTION", "30d", "delete run logs older than this, 0 to keep them"},
 }
+
+// poolName matches a name that is safe in a file's name and in a runner's.
+var poolName = regexp.MustCompile(`^[A-Za-z0-9_-]{1,32}$`)
 
 func load(vars map[string]string) (config, service, error) {
 	e := env{vars: vars}
@@ -119,6 +123,9 @@ func (e *env) config() config {
 	}
 	cfg.Backend = filepath.Base(cfg.Run)
 
+	if cfg.Pool != "" && !poolName.MatchString(cfg.Pool) {
+		e.fail("POOL must be 1 to 32 letters, digits, hyphens or underscores")
+	}
 	if cfg.Size < 1 {
 		e.fail("SIZE must be at least 1")
 	}
