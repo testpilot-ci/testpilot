@@ -110,9 +110,13 @@ donde están.
     sha256sum -c --ignore-missing checksums.txt
 
 gpgv debe decir que la firma es buena, y la clave que nombra debe tener
-la huella publicada en testpilot.ci, porque quien pudiera cambiar una
-versión podría cambiar también key.gpg. Después, descomprime el archivo
-con tar xzf en lugar de la descarga de arriba.
+esta huella, publicada también en testpilot.ci, porque quien pudiera
+cambiar una versión podría cambiar también key.gpg.
+
+    56449EC587288155E9334E5B9C2F1D25C8B2BA06
+
+Después, descomprime el archivo con tar xzf en lugar de la descarga de
+arriba.
 
 En un Mac, primero brew install gnupg, y comprueba el archivo con esto en
 lugar de sha256sum.
