@@ -39,8 +39,7 @@ Connect GitHub, with the name of your organization, and start the pool.
     sudo chown testpilot host.env app.pem
     sudo systemctl enable --now testpilot@linux
 
-On an ARM machine, write arm64 in place of amd64, and of x64 in the
-pool.
+On an ARM host, write arm64 in place of amd64, and of x64 in the pool.
 
 Mac
 
@@ -104,8 +103,8 @@ GitHub makes an App that only you own, which is how Testpilot connects.
 Install it on the page that follows, and host.env and app.pem appear in
 the folder you are in.
 
-On a personal account, use owner/repo in place of my-org. On a machine
-without a browser, connect from one that has it with this first.
+On a personal account, use owner/repo in place of my-org. On a host
+without a browser, connect from a computer that has one with this first.
 
     ssh -L 8066:127.0.0.1:8066 my-server
 

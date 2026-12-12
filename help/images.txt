@@ -163,15 +163,15 @@ The image then holds your code, so keep it, and its pool, to those who
 may read it. A private repository needs a token to clone. Pass that as a
 build secret, so that it stays out of the image.
 
-Many machines
+Many hosts
 
-Build the image on one machine, and push it to your registry.
+Build the image on one host, and push it to your registry.
 
     docker build -q -t registry.example.com/ci . && docker push -q registry.example.com/ci
 
-Set IMAGE to that name everywhere, and let cron pull it on every
-machine. Only the layers that changed are downloaded, and a job starts
-with all of it in place.
+Set IMAGE to that name everywhere, and let cron pull it on every host.
+Only the layers that changed are downloaded, and a job starts with all
+of it in place.
 
     30 4 * * * docker pull -q registry.example.com/ci && docker image prune -f
 

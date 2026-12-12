@@ -39,7 +39,7 @@ Conecta GitHub con el nombre de tu organización, e inicia el grupo.
     sudo chown testpilot host.env app.pem
     sudo systemctl enable --now testpilot@linux
 
-En una máquina ARM, escribe arm64 en lugar de amd64, y de x64 en el
+En un anfitrión ARM, escribe arm64 en lugar de amd64, y de x64 en el
 grupo.
 
 Mac
@@ -104,8 +104,9 @@ crea una App que es solo tuya, con la que Testpilot se conecta.
 Instálala en la página siguiente, y host.env y app.pem aparecen en la
 carpeta en la que estás.
 
-En una cuenta personal, usa owner/repo en lugar de my-org. En una
-máquina sin navegador, conéctate antes con esto desde una que lo tenga.
+En una cuenta personal, usa owner/repo en lugar de my-org. En un
+anfitrión sin navegador, conéctate antes con esto desde un ordenador que
+lo tenga.
 
     ssh -L 8066:127.0.0.1:8066 my-server
 
