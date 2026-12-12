@@ -2,6 +2,7 @@ package main
 
 import (
 	"archive/tar"
+	"bytes"
 	"cmp"
 	"context"
 	"crypto/rand"
@@ -1277,6 +1278,38 @@ func TestDockerSweep(t *testing.T) {
 	opened := there()
 	if out := run([]string{done, "TESTPILOT_NAME=srv-a-linux-0-new003", "TESTPILOT_SWEEP=yes"}); strings.Contains(out, "removed") || there() != opened || len(strings.Fields(opened)) != len(strings.Fields(kept))+1 {
 		t.Errorf("a pool that started did not leave the machine of testpilot open alone, %s\n%s", out, there())
+	}
+}
+
+// On Linux a backend reads when a process began from /proc, in ticks since
+// the boot, as the time ps gives can move a second when the clock is set and
+// a backend that still runs would then look gone. Here ps gives a new time
+// each time it is asked. The process has spaces and brackets in its name.
+func TestBornFromProc(t *testing.T) {
+	if _, err := os.Stat("/proc/self/stat"); err != nil {
+		t.Skip("only Linux has /proc")
+	}
+	bin := t.TempDir()
+	os.WriteFile(filepath.Join(bin, "ps"), []byte("#!/bin/sh\ndate +%s%N\n"), 0o755)
+	path, _ := exec.LookPath("sleep")
+	b, _ := os.ReadFile(path)
+	sleeper := filepath.Join(bin, "a) (b c")
+	os.WriteFile(sleeper, b, 0o755)
+	cmd := exec.Command(sleeper, "30")
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer cmd.Process.Kill()
+	pid := cmd.Process.Pid
+
+	out, err := exec.Command("bash", "-c", `PATH=$1:$PATH; . backends/lib.sh; m=$(mark $2); echo "$m"; if runs "$m" && ! left "$m"; then echo runs; fi`,
+		"bash", bin, fmt.Sprint(pid)).Output()
+	stat, _ := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
+	fields := strings.Fields(string(stat[bytes.LastIndexByte(stat, ')')+1:]))
+	boot, _ := os.ReadFile("/proc/sys/kernel/random/boot_id")
+	want := fmt.Sprintf(" %d %s %s\nruns\n", pid, strings.TrimSpace(string(boot)), fields[19])
+	if err != nil || !strings.HasSuffix(string(out), want) {
+		t.Errorf("the mark read %q, %v, want it to end %q", out, err, want)
 	}
 }
 
