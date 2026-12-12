@@ -616,7 +616,7 @@ func TestStatusLength(t *testing.T) {
 	}
 }
 
-// A pool reads only as much from its socket as a word is long. Whoever sends
+// A pool keeps only as much from its socket as a word is long. Whoever sends
 // more, and no end of line, is answered as one who asked for the status.
 func TestSocketWord(t *testing.T) {
 	t.Chdir(t.TempDir())
@@ -640,6 +640,12 @@ func TestSocketWord(t *testing.T) {
 	var slots []slot
 	if err := json.NewDecoder(c).Decode(&slots); err != nil || len(slots) != 1 {
 		t.Errorf("the pool answered %v, %v", slots, err)
+	}
+	// It waits for the caller to go, since closing first would lose the
+	// answer on Windows.
+	c.SetReadDeadline(time.Now().Add(200 * time.Millisecond))
+	if _, err := c.Read(make([]byte, 1)); !errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Errorf("the pool closed with what was sent unread, %v", err)
 	}
 	if p.draining.Err() != nil {
 		t.Error("the pool took it for a drain")

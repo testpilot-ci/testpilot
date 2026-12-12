@@ -58,6 +58,7 @@ jobs:
           TESTPILOT_NAME: ci-docker-1
           TESTPILOT_SLOT: '1'
           TESTPILOT_KEY: unused
+          POOL: linux
           IMAGE: busybox
           CPUS: '2'
           NETWORK: bridge
@@ -80,3 +81,29 @@ jobs:
           out=$(TESTPILOT_SLOT=0 FIRST_CPU=1 taskset -c 1,3 backends/docker.sh)
           echo "$out"
           [ "$(tail -n 1 <<<"$out")" = 2 ]
+
+          # A failed job's container is kept as an image without the mark of
+          # its backend, so one made from it, as testpilot open makes, has
+          # the pool's name and no mark.
+          printf 'FROM busybox\nCMD ["echo", "Job x completed with result: Failed"]\n' | docker build -q -t failing -
+          KEEP=1 IMAGE=failing DOCKER_ARGS= backends/docker.sh
+          docker run --name opened --entrypoint true testpilot/kept:ci-docker-1
+          [ "$(docker inspect -f '{{index .Config.Labels "testpilot.pool"}}/{{index .Config.Labels "testpilot.made"}}' opened)" = linux/ ]
+
+          # When a pool starts, it removes the containers that an earlier run
+          # of the same pool left, says so, and removes no other.
+          dead=$(. backends/lib.sh; sleep 30 & mark $!; kill $!)
+          live=$(. backends/lib.sh; mark $$)
+          made() { docker run --name "$1" --label "testpilot.pool=$2" ${3:+--label "testpilot.made=$3"} --entrypoint true busybox; }
+          made left linux "$dead"
+          made alive linux "$live"
+          made vm linux-vm "$dead"
+          made zero linux-0 "$dead"
+          made elsewhere linux "elsewhere ${dead#* }"
+          made web linux
+          out=$(TESTPILOT_SWEEP=yes backends/docker.sh)
+          echo "$out"
+          [ "$(grep removed <<<"$out")" = "removed the container left, which an earlier run of this pool left behind" ]
+          [ "$(docker ps -a --format '{{.Names}}' | sort | xargs)" = "alive elsewhere opened vm web zero" ]
+          out=$(TESTPILOT_SWEEP=yes backends/docker.sh)
+          [ "$(grep -c removed <<<"$out")" = 0 ]
