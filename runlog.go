@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"log/slog"
 	"os"
@@ -183,13 +184,20 @@ func (r record) failed() bool { return r.Error != "" || r.Result == "Failed" }
 
 // A runLog keeps one runner's output in LOG_DIR/<day>/<runner>.log and adds
 // its record to runs.jsonl in the same folder. A nil runLog does nothing,
-// which is how logging is turned off.
+// which is how logging is turned off. The file never passes most bytes,
+// unless most is 0.
 type runLog struct {
 	dir, day, name string
 	f              *os.File
+	most, size     int64
+	cut            bool // it has said that it takes no more
 }
 
-func openRunLog(dir string, r *run) *runLog {
+// logTail is the room a log keeps for its last two lines, the one that says
+// it was cut and the one that says how the runner finished.
+const logTail = 1 << 10
+
+func openRunLog(dir string, most int64, r *run) *runLog {
 	if dir == "" {
 		return nil
 	}
@@ -204,15 +212,23 @@ func openRunLog(dir string, r *run) *runLog {
 		slog.Warn("no run log for this runner", "err", err)
 		return nil
 	}
-	fmt.Fprintf(f, "# testpilot runner=%s host=%s pool=%s slot=%d backend=%s image=%s\n",
+	size, _ := fmt.Fprintf(f, "# testpilot runner=%s host=%s pool=%s slot=%d backend=%s image=%s\n",
 		r.Runner, r.Host, r.Pool, r.Slot, r.Backend, r.Image)
-	return &runLog{dir: dir, day: day, name: name, f: f}
+	return &runLog{dir: dir, day: day, name: name, f: f, most: most, size: int64(size)}
 }
 
+// line adds a line of the runner's output, with its time. A line counts for
+// all that is written of it. The first one that no longer fits is left out
+// and said to be, and so is every line after it.
 func (l *runLog) line(s string) {
-	if l != nil {
-		fmt.Fprintf(l.f, "%s %s\n", time.Now().UTC().Format(stamp), s)
+	if l == nil || l.cut {
+		return
 	}
+	line := time.Now().UTC().Format(stamp) + " " + s + "\n"
+	if l.size += int64(len(line)); l.most > 0 && l.size > l.most-logTail {
+		l.cut, line = true, "# the runner printed more, which is left out as the log reached LOG_SIZE\n"
+	}
+	io.WriteString(l.f, line)
 }
 
 // jsonl keeps the slots of one process from writing to runs.jsonl at the same
@@ -225,7 +241,7 @@ func (l *runLog) close(rec *record) {
 		return
 	}
 	rec.Log = l.name
-	fmt.Fprintf(l.f, "# finished result=%s total_ms=%d expired=%t error=%s\n", rec.Result, rec.TotalMS, rec.Expired, rec.Error)
+	fmt.Fprintf(l.f, "# finished result=%s total_ms=%d expired=%t error=%s\n", rec.Result, rec.TotalMS, rec.Expired, short(rec.Error))
 	l.f.Close()
 
 	b, err := json.Marshal(rec)

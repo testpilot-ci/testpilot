@@ -40,9 +40,10 @@ GitHub.
 
 Keeping logs in check
 
-One runner's log may reach LOG_SIZE. All of them together may take up
-LOG_TOTAL, and then the oldest are deleted. Any older than LOG_RETENTION
-are deleted too.
+One runner's log may reach LOG_SIZE. What it prints past that is left
+out, and the log says so. All of them together may take up LOG_TOTAL,
+and then the oldest are deleted. Any older than LOG_RETENTION are
+deleted too.
 
     LOG_SIZE=512MB
     LOG_TOTAL=10GB
