@@ -35,9 +35,25 @@ key_check() { [ -r "$SSH_KEY" ] || { echo "SSH_KEY is $SSH_KEY, which cannot be 
 # other process's by now. runs is true for a mark whose process still runs
 # here, and left for one whose process is gone. Neither is true for a mark of
 # another host, or for what is no mark of ours. born prints when a process
-# began, with one space between its words, which is why it is not quoted.
+# began, and nothing for one that is gone. On Linux that is the boot's id and
+# the tick of the boot it began at, from /proc, which never move while the
+# host is up, where the time ps gives can move a second when the clock is set.
+# The boot's id tells it from a process of an earlier boot that had the same
+# number and began at the same tick. A command's name may hold spaces and
+# brackets, so the fields are counted after the last bracket. Elsewhere it is
+# the time ps gives, with one space between its words, which is why that is
+# not quoted.
 # shellcheck disable=SC2005,SC2046
-born() { echo $(LC_ALL=C ps -o lstart= -p "$1" 2>/dev/null); }
+born() {
+  local stat fields
+  if [ -e /proc/self/stat ]; then
+    stat=$(cat "/proc/$1/stat" 2>/dev/null) || return 0
+    read -ra fields <<<"${stat##*)}"
+    echo "$(cat /proc/sys/kernel/random/boot_id) ${fields[19]}"
+  else
+    echo $(LC_ALL=C ps -o lstart= -p "$1" 2>/dev/null)
+  fi
+}
 this_host() { hostname | cut -d. -f1 | tr '[:upper:]' '[:lower:]'; }
 mark() { echo "$(this_host) ${1:-$$} $(born "${1:-$$}")"; }
 marked() { read -r mark_host mark_pid mark_born <<<"$1"; [ -n "$mark_born" ] && [ "$mark_host" = "$(this_host)" ]; }
