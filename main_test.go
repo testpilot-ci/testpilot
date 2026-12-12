@@ -546,6 +546,15 @@ func TestDrain(t *testing.T) {
 	}
 	defer c.Close()
 	wait("stopped busy")
+	// The pool keeps the connection for as long as a job runs. Tidying its
+	// memory must not end it, as that would say that the pool has drained.
+	runtime.GC()
+	runtime.GC()
+	c.SetReadDeadline(time.Now().Add(time.Second))
+	if _, err := c.Read(make([]byte, 1)); !errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Fatalf("the pool let go of a drain while a job ran, %v", err)
+	}
+	c.SetReadDeadline(time.Time{})
 	os.WriteFile("go", nil, 0o600)
 	select {
 	case <-done:
@@ -557,6 +566,11 @@ func TestDrain(t *testing.T) {
 	}
 	if _, _, err := ask("linux.sock", "status"); err == nil {
 		t.Error("the pool still answers")
+	}
+	// Now it has drained, and says so by ending the connection.
+	c.SetReadDeadline(time.Now().Add(5 * time.Second))
+	if _, err := c.Read(make([]byte, 1)); err != io.EOF {
+		t.Errorf("the pool is gone and did not end its drain, %v", err)
 	}
 }
 

@@ -25,9 +25,11 @@ type pool struct {
 	svc service
 
 	// A pool that is draining takes no new jobs, and stops once the ones it
-	// has are done.
+	// has are done. Then it is gone.
 	draining context.Context
 	drain    context.CancelFunc
+	gone     context.Context
+	leave    context.CancelFunc
 
 	mu    sync.Mutex
 	slots []slot
@@ -56,6 +58,7 @@ type slot struct {
 func newPool(cfg config, svc service) *pool {
 	p := &pool{cfg: cfg, svc: svc, slots: make([]slot, cfg.Size), calls: make(chan struct{}, 8)}
 	p.draining, p.drain = context.WithCancel(context.Background())
+	p.gone, p.leave = context.WithCancel(context.Background())
 	return p
 }
 
@@ -88,6 +91,7 @@ var errRunning = errors.New("is already running")
 // run keeps every slot filled until ctx is cancelled or the pool drains. It
 // fails if a pool of the same name is already running.
 func (p *pool) run(ctx context.Context) error {
+	defer p.leave()
 	if l, err := p.listen(); errors.Is(err, errRunning) {
 		return err
 	} else if err != nil {
@@ -124,7 +128,8 @@ func (p *pool) listen() (net.Listener, error) {
 }
 
 // serve answers each connection with the pool's slots, in JSON. One that
-// asks the pool to drain stays open until the pool is gone.
+// asks the pool to drain stays open until the pool is gone, which is how its
+// caller learns of that.
 func (p *pool) serve(l net.Listener) {
 	for {
 		c, err := l.Accept()
@@ -132,6 +137,7 @@ func (p *pool) serve(l net.Listener) {
 			return
 		}
 		go func() {
+			defer c.Close()
 			c.SetDeadline(time.Now().Add(patience))
 			word, _ := bufio.NewReader(c).ReadString('\n')
 			if word == "drain\n" {
@@ -139,8 +145,12 @@ func (p *pool) serve(l net.Listener) {
 				p.drain()
 			}
 			json.NewEncoder(c).Encode(p.get())
-			if word != "drain\n" {
-				c.Close()
+			if word == "drain\n" {
+				// The caller sends no more, so this waits for either
+				// end to go, and holds the connection meanwhile.
+				c.SetDeadline(time.Time{})
+				defer context.AfterFunc(p.gone, func() { c.Close() })()
+				io.Copy(io.Discard, c)
 			}
 		}()
 	}
