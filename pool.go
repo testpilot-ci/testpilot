@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"text/tabwriter"
 	"time"
 )
@@ -43,6 +44,10 @@ type pool struct {
 	calls chan struct{}
 
 	tidying sync.WaitGroup // after runners that are gone
+
+	// The first machine after the pool starts is told so, and its backend
+	// then removes what an earlier run of the pool left behind.
+	swept atomic.Bool
 }
 
 // A slot is what one runner is doing, as testpilot status shows it.

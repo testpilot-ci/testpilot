@@ -121,6 +121,9 @@ variables, además de tu configuración.
     TESTPILOT_NAME   un nombre para la máquina
     TESTPILOT_KEY    la clave de un solo uso que necesita su runner
     TESTPILOT_SLOT   su puesto en el grupo, contando desde 0
+    TESTPILOT_SWEEP  definida para la primera máquina tras iniciarse el
+                     grupo, que es cuando eliminar lo que dejó una
+                     ejecución anterior del grupo
 
 El runner termina cuando el programa sale. Tiene BOOT_TIMEOUT para
 imprimir Listening for Jobs, como hace el runner de GitHub. Si una tarea

@@ -26,6 +26,40 @@ ssh_opts=(-F /dev/null -i "$SSH_KEY" -o IdentitiesOnly=yes -o StrictHostKeyCheck
 # is a guest that never answers.
 key_check() { [ -r "$SSH_KEY" ] || { echo "SSH_KEY is $SSH_KEY, which cannot be read" >&2; return 1; }; }
 
+# A pool that is stopped by force leaves machines behind, and one of them
+# could still take a job. So a backend marks each machine a pool has it make,
+# and when Testpilot sets TESTPILOT_SWEEP, which it does for the first machine
+# after a pool starts, the backend removes those of its pool that were left.
+# mark prints who made a machine, which is this host, a process's number, by
+# default our own, and when that process began. The number alone could be some
+# other process's by now. runs is true for a mark whose process still runs
+# here, and left for one whose process is gone. Neither is true for a mark of
+# another host, or for what is no mark of ours. born prints when a process
+# began, and nothing for one that is gone. On Linux that is the boot's id and
+# the tick of the boot it began at, from /proc, which never move while the
+# host is up, where the time ps gives can move a second when the clock is set.
+# The boot's id tells it from a process of an earlier boot that had the same
+# number and began at the same tick. A command's name may hold spaces and
+# brackets, so the fields are counted after the last bracket. Elsewhere it is
+# the time ps gives, with one space between its words, which is why that is
+# not quoted.
+# shellcheck disable=SC2005,SC2046
+born() {
+  local stat fields
+  if [ -e /proc/self/stat ]; then
+    stat=$(cat "/proc/$1/stat" 2>/dev/null) || return 0
+    read -ra fields <<<"${stat##*)}"
+    echo "$(cat /proc/sys/kernel/random/boot_id) ${fields[19]}"
+  else
+    echo $(LC_ALL=C ps -o lstart= -p "$1" 2>/dev/null)
+  fi
+}
+this_host() { hostname | cut -d. -f1 | tr '[:upper:]' '[:lower:]'; }
+mark() { echo "$(this_host) ${1:-$$} $(born "${1:-$$}")"; }
+marked() { read -r mark_host mark_pid mark_born <<<"$1"; [ -n "$mark_born" ] && [ "$mark_host" = "$(this_host)" ]; }
+runs() { marked "$1" && [ "$(born "$mark_pid")" = "$mark_born" ]; }
+left() { marked "$1" && [ "$(born "$mark_pid")" != "$mark_born" ]; }
+
 # cores prints a slot's own share of the cores, so that a job sees the right
 # count in nproc and slots do not crowd each other. They come in order from
 # the cores Testpilot may run on, starting at FIRST_CPU, and may have gaps in
