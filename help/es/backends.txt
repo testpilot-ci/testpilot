@@ -88,6 +88,13 @@ otras más nuevas la reemplazan. Con qemu.sh, una IMAGE nueva inutiliza
 las antiguas. hyperv.ps1 no conserva ninguna. Un Mac solo puede abrir
 una máquina macOS mientras ejecuta menos de dos.
 
+Lo que queda atrás
+
+Un grupo detenido a la fuerza, como cuando el anfitrión se queda sin
+corriente, deja sus contenedores atrás. Con docker.sh, el grupo los
+elimina cuando vuelve a iniciarse, y lo dice. Solo elimina lo que creó
+él mismo, y nunca un contenedor de testpilot try u open.
+
 Inicio instantáneo
 
 En Linux, qemu.sh puede iniciar una máquina en unos dos segundos al

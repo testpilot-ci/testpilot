@@ -1089,6 +1089,198 @@ func TestMark(t *testing.T) {
 	}
 }
 
+// fakeDocker stands in for docker. It keeps containers and images as files of
+// labels in a folder, which it returns after the folder that holds it. An
+// image made from a container has the container's labels, and a container an
+// image's, as with docker. It fails on what it does not know, as docker does.
+// What a container prints is FAKE_SAYS, and one stays as if it still ran
+// when FAKE_STAYS is set. The file runs has a line for each container that
+// was run, with its name and the first word of each of its labels.
+func fakeDocker(t *testing.T) (bin, state string) {
+	bin, state = t.TempDir(), t.TempDir()
+	os.MkdirAll(filepath.Join(state, "containers"), 0o700)
+	os.MkdirAll(filepath.Join(state, "images"), 0o700)
+	os.WriteFile(filepath.Join(bin, "docker"), []byte(`#!/usr/bin/env bash
+set -euo pipefail
+cd "$FAKE"
+no() { echo "docker: $1" >&2; exit 125; }
+file() { echo "images/$(echo "$1" | tr /: __)"; }
+matches() { local f; for f in "${@:2}"; do grep -qxF "label ${f#label=}" "$1" || return 1; done; }
+case $1 in
+  ps)
+    all='' filters=() format=''
+    shift
+    while [ $# -gt 0 ]; do
+      case $1 in
+        -a) all=yes; shift ;;
+        --filter) filters+=("$2"); shift 2 ;;
+        --format) format=$2; shift 2 ;;
+        *) no "unknown flag $1" ;;
+      esac
+    done
+    for c in containers/*; do
+      [ -e "$c" ] || continue
+      [ -n "$all" ] || grep -qx running "$c" || continue
+      matches "$c" ${filters[@]+"${filters[@]}"} || continue
+      line=${format//'{{.Names}}'/${c##*/}}
+      echo "${line//'{{.Label "testpilot.made"}}'/$(sed -n 's/^label testpilot.made=//p' "$c")}"
+    done ;;
+  rm)
+    [ "$2" = -f ] && [ $# = 3 ] || no "unknown use of rm"
+    [ -e "containers/$3" ] || { echo "Error response from daemon: No such container: $3" >&2; exit 1; }
+    rm "containers/$3"; echo "$3" ;;
+  run)
+    name=c$RANDOM labels=() gone='' image=''
+    shift
+    while [ $# -gt 0 ] && [ -z "$image" ]; do
+      case $1 in
+        --name) name=$2; shift 2 ;;
+        --label) labels+=("$2"); shift 2 ;;
+        --rm) gone=yes; shift ;;
+        --init|-i|-it) shift ;;
+        --network|--memory|--pids-limit|--log-driver|--cpuset-cpus|--cpus|-e|-v|--entrypoint) shift 2 ;;
+        -*) no "unknown flag $1" ;;
+        *) image=$1; shift ;;
+      esac
+    done
+    [ -n "$image" ] || no "run needs an image"
+    [ ! -e "containers/$name" ] || no "the name $name is already in use"
+    {
+      # The image's labels, but for those the container sets itself.
+      if [ -e "$(file "$image")" ]; then
+        while read -r label; do
+          for l in ${labels[@]+"${labels[@]}"}; do [ "${l%%=*}" != "${label%%=*}" ] || continue 2; done
+          echo "label $label"
+        done < <(sed -n 's/^label //p' "$(file "$image")")
+      fi
+      for l in ${labels[@]+"${labels[@]}"}; do echo "label $l"; done
+      echo running
+    } > "containers/$name"
+    echo "$name" $(sed -n 's/^label //p' "containers/$name" | cut -d' ' -f1) >> runs
+    printf '%s\n' "${FAKE_SAYS:-}"
+    [ -n "${FAKE_STAYS:-}" ] || { if [ -n "$gone" ]; then rm "containers/$name"; else sed -i.bak 's/^running$/exited/' "containers/$name" && rm "containers/$name.bak"; fi; } ;;
+  image)
+    [ "$2" = inspect ] || no "unknown use of image"
+    echo sha256:0123 ;;
+  commit)
+    changes=()
+    shift
+    while [ "$1" = --change ]; do changes+=("$2"); shift 2; done
+    [ $# = 2 ] && [ -e "containers/$1" ] || no "unknown use of commit"
+    {
+      echo "name $2"
+      while read -r label; do
+        for c in "${changes[@]}"; do [ "$c" != "LABEL ${label%%=*}=${c#*=}" ] || continue 2; done
+        echo "label $label"
+      done < <(sed -n 's/^label //p' "containers/$1")
+      for c in "${changes[@]}"; do case $c in LABEL\ *) echo "label ${c#LABEL }" ;; ENV\ *) ;; *) no "unknown change $c" ;; esac; done
+    } > "$(file "$2")" ;;
+  images)
+    [ "$2" = --filter ] && [ "$4" = --format ] && [ $# = 6 ] || no "unknown use of images"
+    for i in images/*; do
+      [ -e "$i" ] && matches "$i" "$3" && sed -n 's/^name //p' "$i"
+    done ;;
+  rmi) rm "$(file "$2")" ;;
+  *) no "'$1' is not a docker command" ;;
+esac
+`), 0o755)
+	return bin, state
+}
+
+// marks returns the mark of a backend that still runs, and of one that no
+// longer does, as backends/lib.sh makes them.
+func marks(t *testing.T) (live, dead string) {
+	out, err := exec.Command("bash", "-c", `. backends/lib.sh; mark "$1"; sleep 30 & mark $!; kill $!`, "bash", fmt.Sprint(os.Getpid())).Output()
+	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+	if err != nil || len(lines) != 2 {
+		t.Fatalf("no marks, %q, %v", out, err)
+	}
+	return lines[0], lines[1]
+}
+
+// When a pool starts, docker.sh removes the containers that an earlier run of
+// the same pool left behind, and says so. It removes no other.
+func TestDockerSweep(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the backends need bash")
+	}
+	bin, state := fakeDocker(t)
+	live, dead := marks(t)
+	elsewhere := "elsewhere " + strings.SplitN(dead, " ", 2)[1]
+	container := func(name string, labels ...string) {
+		text := "exited\n"
+		for _, l := range labels {
+			text += "label " + l + "\n"
+		}
+		os.WriteFile(filepath.Join(state, "containers", name), []byte(text), 0o600)
+	}
+	there := func() string {
+		names, _ := filepath.Glob(filepath.Join(state, "containers", "*"))
+		for i := range names {
+			names[i] = filepath.Base(names[i])
+		}
+		return strings.Join(names, " ")
+	}
+	run := func(env []string, args ...string) string {
+		cmd := exec.Command("bash", append([]string{"backends/docker.sh"}, args...)...)
+		cmd.Env = append(append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "FAKE="+state,
+			"IMAGE=testpilot/runner-linux", "POOL=linux", "SIZE=2", "TESTPILOT_SLOT=0", "TESTPILOT_KEY=k"), env...)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("docker.sh %v gave %s, %v", args, out, err)
+		}
+		return string(out)
+	}
+	done := "FAKE_SAYS=Job test completed with result: Succeeded"
+
+	container("srv-a-linux-0-left00", "testpilot.pool=linux", "testpilot.made="+dead)
+	container("srv-a-linux-7-left07", "testpilot.pool=linux", "testpilot.made="+dead) // from when SIZE was larger
+	container("srv-a-linux-1-alive1", "testpilot.pool=linux", "testpilot.made="+live) // a second copy's
+	container("srv-a-linux-vm-0-other", "testpilot.pool=linux-vm", "testpilot.made="+dead)
+	container("srv-a-linux-0-0-other", "testpilot.pool=linux-0", "testpilot.made="+dead)
+	container("srv-b-linux-0-other", "testpilot.pool=linux", "testpilot.made="+elsewhere)
+	container("srv-a-linux-2-atry00") // testpilot try names its own like a slot's
+	container("web", "testpilot.pool=linux")
+	kept := "srv-a-linux-1-alive1 srv-a-linux-0-0-other srv-a-linux-vm-0-other srv-b-linux-0-other srv-a-linux-2-atry00 web"
+	sorted := func(s string) string { f := strings.Fields(s); slices.Sort(f); return strings.Join(f, " ") }
+
+	// Only a pool that starts looks for what was left.
+	if out := run([]string{done, "TESTPILOT_NAME=srv-a-linux-0-new000"}); strings.Contains(out, "removed") || !strings.Contains(there(), "left00") {
+		t.Errorf("a pool that was not starting removed something, %s", out)
+	}
+	out := run([]string{done, "TESTPILOT_NAME=srv-a-linux-0-new001", "TESTPILOT_SWEEP=yes"})
+	if strings.Count(out, "removed") != 2 || !strings.Contains(out, "removed the container srv-a-linux-0-left00, which an earlier run of this pool left behind") || !strings.Contains(out, "srv-a-linux-7-left07") {
+		t.Errorf("the pool said %s", out)
+	}
+	if got := sorted(there()); got != sorted(kept) {
+		t.Errorf("after the pool started there are\n%s, want\n%s", got, sorted(kept))
+	}
+	// With nothing left it says nothing.
+	if out := run([]string{done, "TESTPILOT_NAME=srv-a-linux-0-new002", "TESTPILOT_SWEEP=yes"}); strings.Contains(out, "removed") {
+		t.Errorf("with nothing left the pool said %s", out)
+	}
+
+	// A pool's own container bears the pool's name and its backend's mark.
+	// One that testpilot try makes bears neither. A machine that was kept
+	// has the pool's name and no mark, so a container made from it is never
+	// taken for one that was left, be it testpilot open's or a person's own.
+	run([]string{"FAKE_SAYS=Job test completed with result: Failed", "KEEP=1", "TESTPILOT_NAME=srv-a-linux-0-kept00"})
+	run([]string{"TESTPILOT_NAME=srv-a-linux-2-try000"}, "try", "true")
+	run([]string{"FAKE_STAYS=yes", "TESTPILOT_NAME=srv-a-linux-0-kept00"}, "open")
+	host := strings.Fields(live)[0]
+	ran, _ := os.ReadFile(filepath.Join(state, "runs"))
+	lines := strings.Split(strings.TrimSpace(string(ran)), "\n")
+	last := lines[len(lines)-3:]
+	if last[0] != "srv-a-linux-0-kept00 testpilot.pool=linux testpilot.made="+host || last[1] != "srv-a-linux-2-try000" ||
+		!strings.HasSuffix(last[2], " testpilot.pool=linux testpilot.made=") {
+		t.Errorf("the containers of a pool, of try and of open were labelled\n%s", strings.Join(last, "\n"))
+	}
+	opened := there()
+	if out := run([]string{done, "TESTPILOT_NAME=srv-a-linux-0-new003", "TESTPILOT_SWEEP=yes"}); strings.Contains(out, "removed") || there() != opened || len(strings.Fields(opened)) != len(strings.Fields(kept))+1 {
+		t.Errorf("a pool that started did not leave the machine of testpilot open alone, %s\n%s", out, there())
+	}
+}
+
 // On Linux a backend reads when a process began from /proc, in ticks since
 // the boot, as the time ps gives can move a second when the clock is set and
 // a backend that still runs would then look gone. Here ps gives a new time
