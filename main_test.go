@@ -910,6 +910,37 @@ func TestKeyCheck(t *testing.T) {
 	}
 }
 
+// qemu.sh starts no machine on a port that something else has, such as a pool
+// with the same BASE_PORT, and says so. The programs it would run only note
+// that they were.
+func TestPortInUse(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the backends need bash")
+	}
+	taken, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer taken.Close()
+	_, port, _ := net.SplitHostPort(taken.Addr().String())
+	bin := t.TempDir()
+	ran := filepath.Join(bin, "ran")
+	for _, name := range []string{"qemu-img", "qemu-system-x86_64", "ssh"} {
+		os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\necho "+name+" >> "+ran+"\n"), 0o755)
+	}
+	key := filepath.Join(bin, "key")
+	os.WriteFile(key, nil, 0o600)
+	cmd := exec.Command("bash", "backends/qemu.sh")
+	cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "TMPDIR="+bin, "LOG_DIR=off",
+		"IMAGE="+key, "SSH_KEY="+key, "ARCH=x64", "POOL=vm", "BASE_PORT="+port, "TESTPILOT_SLOT=0", "TESTPILOT_NAME=srv-a-vm-0-abc")
+	if out, err := cmd.CombinedOutput(); err == nil || !strings.Contains(string(out), "port "+port+" is in use") || !strings.Contains(string(out), "BASE_PORT") {
+		t.Errorf("a port that is taken gave %q, %v", out, err)
+	}
+	if got, _ := os.ReadFile(ran); len(got) > 0 {
+		t.Errorf("it went on to run %q", got)
+	}
+}
+
 // Every pool names its image with IMAGE, be it a name or a file.
 func TestImageSetting(t *testing.T) {
 	pools, _ := filepath.Glob("deploy/pools/*.env")

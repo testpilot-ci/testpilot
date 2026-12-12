@@ -31,6 +31,10 @@ Dos opciones más evitan que los grupos se estorben.
     BASE_PORT   en qemu.sh, el primer puerto de red que usa un grupo
     FIRST_CPU   en Linux, el primero de los núcleos que usa un grupo
 
+Un grupo ocupa un puerto por cada una de sus máquinas y uno más,
+contando desde BASE_PORT. qemu.sh no inicia ninguna máquina en un puerto
+en uso.
+
 En un anfitrión que aparta núcleos con isolcpus, pon siempre FIRST_CPU,
 o cada máquina virtual usará un solo núcleo.
 
