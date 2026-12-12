@@ -107,10 +107,13 @@ signature and the key, and run two commands where they are.
     gpgv --keyring ./key.gpg checksums.txt.asc checksums.txt
     sha256sum -c --ignore-missing checksums.txt
 
-gpgv must say Good signature, and the key it names must have the
-fingerprint shown on testpilot.ci, since whoever could change a release
-could change key.gpg too. Then unpack the archive with tar xzf in place
-of the download above.
+gpgv must say Good signature, and the key it names must have this
+fingerprint, as also shown on testpilot.ci, since whoever could change a
+release could change key.gpg too.
+
+    56449EC587288155E9334E5B9C2F1D25C8B2BA06
+
+Then unpack the archive with tar xzf in place of the download above.
 
 On a Mac, brew install gnupg first, and check the archive with this in
 place of sha256sum.

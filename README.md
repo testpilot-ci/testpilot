@@ -20,7 +20,7 @@ go build -o testpilot .
 ./testpilot help setup
 ```
 
-Each release is signed by its author, Alex Gaetano Padula. Check one with [release/key.gpg](release/key.gpg), whose fingerprint is also on [testpilot.ci](https://testpilot.ci), in the folder holding the download.
+Each release is signed by its author, Alex Gaetano Padula. Check one with [release/key.gpg](release/key.gpg), whose fingerprint is 56449EC587288155E9334E5B9C2F1D25C8B2BA06, as also shown on [testpilot.ci](https://testpilot.ci), in the folder holding the download.
 
 ```sh
 gpgv --keyring ./key.gpg checksums.txt.asc checksums.txt
