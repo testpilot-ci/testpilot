@@ -33,7 +33,9 @@ Dos opciones más evitan que los grupos se estorben.
 
 Un grupo ocupa un puerto por cada una de sus máquinas y uno más,
 contando desde BASE_PORT. qemu.sh no inicia ninguna máquina en un puerto
-en uso.
+en uso. En Linux, el cortafuegos solo deja que Testpilot llegue a una
+máquina por los puertos 2200 a 2999, así que mantén todos los grupos
+dentro de ellos.
 
 En un anfitrión que aparta núcleos con isolcpus, pon siempre FIRST_CPU,
 o cada máquina virtual usará un solo núcleo.
