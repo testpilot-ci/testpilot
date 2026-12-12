@@ -42,7 +42,7 @@ func pad(b []byte, n int) []byte {
 // signPE signs as signtool does. It aligns the end of the file to 8 bytes,
 // appends a certificate table, points the security entry at it and sets
 // the checksum.
-func signPE(t *testing.T, b []byte) []byte {
+func signPE(b []byte) []byte {
 	dir := securityEntry(b)
 	s := pad(bytes.Clone(b), 8)
 	table := pad(append(le.AppendUint32(nil, 0), []byte("\x00\x02\x02\x00pretend PKCS#7 signed data")...), 8)
@@ -57,10 +57,10 @@ func signPE(t *testing.T, b []byte) []byte {
 // starts at the end of the string table, which it pads to a page, in place
 // of any there. If there is no LC_CODE_SIGNATURE, it adds one after the
 // last load command. __LINKEDIT then ends at the end of the signature.
-func signMachO(t *testing.T, b []byte) []byte {
+func signMachO(b []byte) []byte {
 	f, err := macho.NewFile(bytes.NewReader(b))
 	if err != nil {
-		t.Fatal(err)
+		panic(err)
 	}
 	s := bytes.Clone(b)
 	sig, linkedit, symtab, end := loads(s)
@@ -68,7 +68,7 @@ func signMachO(t *testing.T, b []byte) []byte {
 	if sig == 0 {
 		sig = end
 		if !bytes.Equal(s[sig:sig+16], make([]byte, 16)) {
-			t.Fatal("no room for a load command")
+			panic("no room for a load command")
 		}
 		le.PutUint32(s[sig:], 0x1d)
 		le.PutUint32(s[sig+4:], 16)
@@ -95,7 +95,7 @@ func TestUnsign(t *testing.T) {
 	}
 	for _, c := range []struct {
 		goos, goarch string
-		sign         func(*testing.T, []byte) []byte
+		sign         func([]byte) []byte
 	}{
 		{"windows", "amd64", signPE},
 		{"windows", "arm64", signPE},
@@ -103,7 +103,7 @@ func TestUnsign(t *testing.T) {
 		{"darwin", "arm64", signMachO},
 	} {
 		built := build(t, c.goos, c.goarch)
-		signed := c.sign(t, built)
+		signed := c.sign(built)
 		check := func(why string, s []byte, want string) {
 			t.Helper()
 			err := same(bytes.Clone(s), bytes.Clone(built))
