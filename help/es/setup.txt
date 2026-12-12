@@ -99,10 +99,16 @@ La versión de Linux también funciona en WSL2 con Windows 11.
 
 Comprobar una descarga
 
-Cada versión está firmada por su autor, Alex Gaetano Padula. Para
-comprobar una en Linux, descarga el archivo comprimido como archivo, con
-las sumas de comprobación, su firma y la clave, y ejecuta dos comandos
-donde están.
+Cada versión se compila a partir de su etiqueta y la firma el flujo de
+trabajo de versiones de GitHub, una vez que su autor, Alex Gaetano
+Padula, lo aprueba allí. Las firmas son suyas. checksums.txt lleva su
+firma GPG sobre cada archivo comprimido, los programas de Windows su
+firma Authenticode, y los de macOS su firma Developer ID y la
+notarización de Apple.
+
+Para comprobar una en Linux, descarga el archivo comprimido como
+archivo, con las sumas de comprobación, su firma y la clave, y ejecuta
+dos comandos donde están.
 
     base=https://github.com/testpilot-ci/testpilot/releases/latest/download
     curl -fsSL --remote-name-all $base/testpilot-linux-amd64.tar.gz $base/checksums.txt $base/checksums.txt.asc https://raw.githubusercontent.com/testpilot-ci/testpilot/main/release/key.gpg
@@ -123,14 +129,49 @@ lugar de sha256sum.
 
     grep testpilot-darwin-arm64.tar.gz checksums.txt | shasum -a 256 -c
 
-Windows no trae gpgv, y testpilot.exe aún no está firmado para Windows,
-que puede avisar de un editor desconocido. Comprueba el zip en un
-ordenador con Linux o Mac como arriba. Get-FileHash solo muestra que un
-archivo es el que sirve GitHub, no quién lo hizo.
+Un Mac abre el programa sin avisos. Un programa suelto no puede llevar el
+ticket de Apple, así que el Mac pregunta a Apple por internet la primera
+vez que lo ejecuta. Para ver la firma, ejecuta esto en la carpeta
+descomprimida.
+
+    codesign -dv --verbose=2 testpilot
+    codesign -vvvv -R=notarized --check-notarization testpilot
+
+El primero debe mostrar esta línea Authority, cuyo Team ID, 3T946GNZF6,
+distingue el certificado del autor de otro con un nombre parecido. El
+segundo debe terminar con explicit requirement satisfied.
+
+    Authority=Developer ID Application: Alex Padula (3T946GNZF6)
+
+En Windows, las Propiedades de testpilot.exe muestran la firma en Firmas
+digitales, igual que PowerShell. Debe decir Valid, firmada por
+CN=Alex Gaetano Padula.
+
+    $s = Get-AuthenticodeSignature .\testpilot.exe
+    $s.Status; $s.SignerCertificate.Subject
+
+Windows aún puede avisar de un programa nuevo hasta que lo hayan
+ejecutado bastantes personas, como dice Microsoft de todo programa recién
+firmado. Windows no trae gpgv, así que comprueba el zip con
+checksums.txt en un ordenador con Linux o Mac como arriba. Get-FileHash
+solo muestra que un archivo es el que sirve GitHub, no quién lo hizo.
 
 En un anfitrión sin internet, descarga y comprueba los cuatro archivos en
 un ordenador que la tenga. Después, cópialos y ejecuta allí los mismos dos
 comandos antes de descomprimir.
+
+Cualquiera puede comprobar que una versión es lo que compila su etiqueta,
+en Linux o en un Mac, en una copia de Testpilot con gh, gpgv, zip y Go.
+
+    release/check.sh v1.0.0
+
+Compila la etiqueta y compara cada archivo. Los programas de Linux deben
+ser iguales byte a byte. Los de Windows y macOS son esa compilación con
+una firma añadida, que cambia el final del archivo y unos pocos campos de
+su cabecera que apuntan a ella, así que el script quita la firma de una
+copia y compara el resto. Al final dice qué ha probado para cada sistema,
+y no puede saber de quién son las firmas, que muestran los comandos de
+arriba.
 
 Conectar GitHub
 

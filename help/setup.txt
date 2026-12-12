@@ -98,9 +98,15 @@ The Linux version also runs in WSL2 on Windows 11.
 
 Checking a download
 
-Each release is signed by its author, Alex Gaetano Padula. To check one
-on Linux, download the archive as a file, with the checksums, their
-signature and the key, and run two commands where they are.
+Each release is built from its tag and signed by GitHub's release
+workflow, once its author, Alex Gaetano Padula, approves it there. The
+signatures are his. checksums.txt carries his GPG signature over every
+archive, the Windows programs his Authenticode signature, and the macOS
+programs his Developer ID signature and Apple's notarization.
+
+To check one on Linux, download the archive as a file, with the
+checksums, their signature and the key, and run two commands where they
+are.
 
     base=https://github.com/testpilot-ci/testpilot/releases/latest/download
     curl -fsSL --remote-name-all $base/testpilot-linux-amd64.tar.gz $base/checksums.txt $base/checksums.txt.asc https://raw.githubusercontent.com/testpilot-ci/testpilot/main/release/key.gpg
@@ -120,14 +126,48 @@ place of sha256sum.
 
     grep testpilot-darwin-arm64.tar.gz checksums.txt | shasum -a 256 -c
 
-Windows has no gpgv of its own, and testpilot.exe is not yet signed for
-Windows, which may warn of an unknown publisher. Check the zip on a Linux
-or Mac computer as above. Get-FileHash only shows that a file is the one
-GitHub serves, not who made it.
+A Mac opens the program without a warning. A bare program cannot hold
+Apple's ticket, so the Mac asks Apple online the first time it runs one.
+To see the signature, run these in the unpacked folder.
+
+    codesign -dv --verbose=2 testpilot
+    codesign -vvvv -R=notarized --check-notarization testpilot
+
+The first must show this Authority line, whose Team ID, 3T946GNZF6, tells
+the author's certificate from another of a like name. The second must end
+with explicit requirement satisfied.
+
+    Authority=Developer ID Application: Alex Padula (3T946GNZF6)
+
+On Windows, testpilot.exe's Properties show the signature under Digital
+Signatures, as does PowerShell. It must say Valid, signed by
+CN=Alex Gaetano Padula.
+
+    $s = Get-AuthenticodeSignature .\testpilot.exe
+    $s.Status; $s.SignerCertificate.Subject
+
+Windows may still warn about a new program until enough people have run
+it, as Microsoft says of every newly signed one. Windows has no gpgv of
+its own, so check the zip against checksums.txt on a Linux or Mac
+computer as above. Get-FileHash only shows that a file is the one GitHub
+serves, not who made it.
 
 On a host with no internet, download and check the four files on a
 computer that has it. Then copy them over, and run the same two commands
 there before unpacking.
+
+Anyone can check that a release is what its tag builds, on Linux or a
+Mac, in a checkout of Testpilot with gh, gpgv, zip and Go.
+
+    release/check.sh v1.0.0
+
+It builds the tag and compares every file. The Linux programs must be the
+same byte for byte. The Windows and macOS programs are that build with a
+signature added, which changes the end of the file and a few fields of
+its header that point to it, so the script takes the signature off a
+copy and compares the rest. It says at the end what it proved for each
+system, and it cannot tell whose the signatures are, which the commands
+above show.
 
 Connecting GitHub
 
