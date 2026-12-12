@@ -96,6 +96,36 @@ start the pool whenever the PC does.
 
 The Linux version also runs in WSL2 on Windows 11.
 
+Checking a download
+
+Each release is signed by its author, Alex Gaetano Padula. To check one
+on Linux, download the archive as a file, with the checksums, their
+signature and the key, and run two commands where they are.
+
+    base=https://github.com/testpilot-ci/testpilot/releases/latest/download
+    curl -fsSL --remote-name-all $base/testpilot-linux-amd64.tar.gz $base/checksums.txt $base/checksums.txt.asc https://raw.githubusercontent.com/testpilot-ci/testpilot/main/release/key.gpg
+    gpgv --keyring ./key.gpg checksums.txt.asc checksums.txt
+    sha256sum -c --ignore-missing checksums.txt
+
+gpgv must say Good signature, and the key it names must have the
+fingerprint shown on testpilot.ci, since whoever could change a release
+could change key.gpg too. Then unpack the archive with tar xzf in place
+of the download above.
+
+On a Mac, brew install gnupg first, and check the archive with this in
+place of sha256sum.
+
+    grep testpilot-darwin-arm64.tar.gz checksums.txt | shasum -a 256 -c
+
+Windows has no gpgv of its own, and testpilot.exe is not yet signed for
+Windows, which may warn of an unknown publisher. Check the zip on a Linux
+or Mac computer as above. Get-FileHash only shows that a file is the one
+GitHub serves, not who made it.
+
+On a host with no internet, download and check the four files on a
+computer that has it. Then copy them over, and run the same two commands
+there before unpacking.
+
 Connecting GitHub
 
 testpilot setup github opens a page with one button. Press it, and

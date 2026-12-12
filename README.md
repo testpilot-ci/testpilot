@@ -20,6 +20,15 @@ go build -o testpilot .
 ./testpilot help setup
 ```
 
+Each release is signed by its author, Alex Gaetano Padula. Check one with [release/key.gpg](release/key.gpg), whose fingerprint is also on [testpilot.ci](https://testpilot.ci), in the folder holding the download.
+
+```sh
+gpgv --keyring ./key.gpg checksums.txt.asc checksums.txt
+sha256sum -c --ignore-missing checksums.txt
+```
+
+`testpilot help setup` says more, for Mac, Windows and hosts with no internet.
+
 Once it is set up, people and AI agents can test their work before they push it.
 
 ```sh

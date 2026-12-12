@@ -97,6 +97,37 @@ haz que el grupo se inicie con el PC.
 
 La versión de Linux también funciona en WSL2 con Windows 11.
 
+Comprobar una descarga
+
+Cada versión está firmada por su autor, Alex Gaetano Padula. Para
+comprobar una en Linux, descarga el archivo comprimido como archivo, con
+las sumas de comprobación, su firma y la clave, y ejecuta dos comandos
+donde están.
+
+    base=https://github.com/testpilot-ci/testpilot/releases/latest/download
+    curl -fsSL --remote-name-all $base/testpilot-linux-amd64.tar.gz $base/checksums.txt $base/checksums.txt.asc https://raw.githubusercontent.com/testpilot-ci/testpilot/main/release/key.gpg
+    gpgv --keyring ./key.gpg checksums.txt.asc checksums.txt
+    sha256sum -c --ignore-missing checksums.txt
+
+gpgv debe decir que la firma es buena, y la clave que nombra debe tener
+la huella publicada en testpilot.ci, porque quien pudiera cambiar una
+versión podría cambiar también key.gpg. Después, descomprime el archivo
+con tar xzf en lugar de la descarga de arriba.
+
+En un Mac, primero brew install gnupg, y comprueba el archivo con esto en
+lugar de sha256sum.
+
+    grep testpilot-darwin-arm64.tar.gz checksums.txt | shasum -a 256 -c
+
+Windows no trae gpgv, y testpilot.exe aún no está firmado para Windows,
+que puede avisar de un editor desconocido. Comprueba el zip en un
+ordenador con Linux o Mac como arriba. Get-FileHash solo muestra que un
+archivo es el que sirve GitHub, no quién lo hizo.
+
+En un anfitrión sin internet, descarga y comprueba los cuatro archivos en
+un ordenador que la tenga. Después, cópialos y ejecuta allí los mismos dos
+comandos antes de descomprimir.
+
 Conectar GitHub
 
 testpilot setup github abre una página con un botón. Púlsalo y GitHub
