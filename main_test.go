@@ -1281,6 +1281,126 @@ func TestDockerSweep(t *testing.T) {
 	}
 }
 
+// When a pool starts, qemu.sh removes the work folders that an earlier run of
+// the same pool left behind, stops a QEMU of theirs that still runs, and says
+// so. It removes no other folder. Here QEMU only sleeps, qemu-img only makes
+// the file it is asked for, and the guest's runner ends at once.
+func TestQemuSweep(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the backends need bash")
+	}
+	bin, tmp := t.TempDir(), t.TempDir()
+	for name, text := range map[string]string{
+		"qemu-img":           `[ "$1 $2 $3 $4 $5 $6 $7" = "create -q -f qcow2 -F qcow2 -b" ] && [ -e "$8" ] && [ $# = 9 ] && : > "$9"`,
+		"qemu-system-x86_64": `echo "$*" >> "$RAN"; exec sleep 30`,
+		"ssh":                `case $* in *'exit 0') ;; *) echo "Job test completed with result: Succeeded" ;; esac`,
+	} {
+		os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+text+"\n"), 0o755)
+	}
+	key, ran := filepath.Join(bin, "key"), filepath.Join(bin, "ran")
+	os.WriteFile(key, nil, 0o600)
+	free, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, port, _ := net.SplitHostPort(free.Addr().String())
+	free.Close()
+	run := func(env []string, args ...string) string {
+		cmd := exec.Command("bash", append([]string{"backends/qemu.sh"}, args...)...)
+		cmd.Env = append(append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "TMPDIR="+tmp, "RAN="+ran, "LOG_DIR=off",
+			"IMAGE="+key, "SSH_KEY="+key, "ARCH=x64", "POOL=linux", "SIZE=2", "BASE_PORT="+port, "TESTPILOT_SLOT=0", "TESTPILOT_KEY=k"), env...)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("qemu.sh %v gave %s, %v", args, out, err)
+		}
+		return string(out)
+	}
+
+	live, dead := marks(t)
+	elsewhere := "elsewhere " + strings.SplitN(dead, " ", 2)[1]
+	// A QEMU that outlived its backend, and is ours to stop.
+	orphan := exec.Command("sleep", "300")
+	if err := orphan.Start(); err != nil {
+		t.Fatal(err)
+	}
+	gone := make(chan error, 1)
+	go func() { gone <- orphan.Wait() }()
+	defer orphan.Process.Kill()
+	its, _ := exec.Command("bash", "-c", `. backends/lib.sh; mark "$1"`, "bash", fmt.Sprint(orphan.Process.Pid)).Output()
+
+	folder := func(path string, files ...string) {
+		os.MkdirAll(filepath.Join(tmp, path), 0o700)
+		os.WriteFile(filepath.Join(tmp, path, "disk"), []byte("a disk"), 0o600)
+		for i := 0; i < len(files); i += 2 {
+			os.WriteFile(filepath.Join(tmp, path, files[i]), []byte(files[i+1]+"\n"), 0o600)
+		}
+	}
+	folder("testpilot-qemu/linux/srv-a-linux-0-left00", "made", dead, "qemu", strings.TrimSpace(string(its)))
+	folder("testpilot-qemu/linux/srv-a-linux-7-left07", "made", dead) // from when SIZE was larger
+	stay := []string{
+		"testpilot-qemu/linux/srv-a-linux-1-alive1", // a second copy's
+		"testpilot-qemu/linux/srv-b-linux-0-other",
+		"testpilot-qemu/linux/a-persons-own",
+		"testpilot-qemu/linux-vm/srv-a-linux-vm-0-other",
+		"testpilot-qemu/linux-0/srv-a-linux-0-0-other",
+		"testpilot-qemu.Ab12Cd", // as testpilot try and open make theirs
+	}
+	folder(stay[0], "made", live)
+	folder(stay[1], "made", elsewhere)
+	folder(stay[2])
+	folder(stay[3], "made", dead)
+	folder(stay[4], "made", dead)
+	folder(stay[5])
+	there := func() string {
+		var found []string
+		for _, pattern := range []string{"testpilot-qemu/*/*", "testpilot-qemu.*"} {
+			paths, _ := filepath.Glob(filepath.Join(tmp, pattern))
+			for _, p := range paths {
+				rel, _ := filepath.Rel(tmp, p)
+				found = append(found, filepath.ToSlash(rel))
+			}
+		}
+		slices.Sort(found)
+		return strings.Join(found, " ")
+	}
+	all := there()
+	slices.Sort(stay)
+
+	// Only a pool that starts looks for what was left.
+	if out := run([]string{"TESTPILOT_NAME=srv-a-linux-0-new000"}); strings.Contains(out, "removed") || there() != all {
+		t.Errorf("a pool that was not starting removed something, %s", out)
+	}
+	out := run([]string{"TESTPILOT_NAME=srv-a-linux-0-new001", "TESTPILOT_SWEEP=yes"})
+	if strings.Count(out, "removed") != 2 || !strings.Contains(out, "removed the folder of srv-a-linux-0-left00, which an earlier run of this pool left behind") || !strings.Contains(out, "srv-a-linux-7-left07") {
+		t.Errorf("the pool said %s", out)
+	}
+	if got := there(); got != strings.Join(stay, " ") {
+		t.Errorf("after the pool started there are\n%s, want\n%s", got, strings.Join(stay, " "))
+	}
+	select {
+	case <-gone:
+	case <-time.After(5 * time.Second):
+		t.Error("the QEMU of a machine that was left still runs")
+	}
+	// With nothing left it says nothing.
+	if out := run([]string{"TESTPILOT_NAME=srv-a-linux-0-new002", "TESTPILOT_SWEEP=yes"}); strings.Contains(out, "removed") {
+		t.Errorf("with nothing left the pool said %s", out)
+	}
+
+	// A pool's machine has its disk in the pool's own folder, and one of
+	// testpilot try has it elsewhere, where no pool looks.
+	run([]string{"TESTPILOT_NAME=srv-a-linux-2-try000"}, "try", "true")
+	started, _ := os.ReadFile(ran)
+	lines := strings.Split(strings.TrimSpace(string(started)), "\n")
+	if pool, try := lines[len(lines)-2], lines[len(lines)-1]; !strings.Contains(pool, "file="+filepath.Join(tmp, "testpilot-qemu", "linux", "srv-a-linux-0-new002", "disk")) ||
+		!strings.Contains(try, "file="+filepath.Join(tmp, "testpilot-qemu.")) {
+		t.Errorf("the disks were at\n%s\n%s", pool, try)
+	}
+	if got := there(); got != strings.Join(stay, " ") {
+		t.Errorf("at the end there are\n%s, want\n%s", got, strings.Join(stay, " "))
+	}
+}
+
 // On Linux a backend reads when a process began from /proc, in ticks since
 // the boot, as the time ps gives can move a second when the clock is set and
 // a backend that still runs would then look gone. Here ps gives a new time
