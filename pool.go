@@ -139,19 +139,22 @@ func (p *pool) serve(l net.Listener) {
 		go func() {
 			defer c.Close()
 			c.SetDeadline(time.Now().Add(patience))
-			word, _ := bufio.NewReader(c).ReadString('\n')
+			// No word is longer than this, so no more is read or held.
+			word, _ := bufio.NewReader(io.LimitReader(c, int64(len("status\n")))).ReadString('\n')
 			if word == "drain\n" {
 				slog.Info("draining", "pool", p.cfg.Pool)
 				p.drain()
 			}
 			json.NewEncoder(c).Encode(p.get())
 			if word == "drain\n" {
-				// The caller sends no more, so this waits for either
-				// end to go, and holds the connection meanwhile.
 				c.SetDeadline(time.Time{})
 				defer context.AfterFunc(p.gone, func() { c.Close() })()
-				io.Copy(io.Discard, c)
 			}
+			// Whatever the caller sent past its word is dropped, not held,
+			// until either end goes or the deadline passes. On Windows a
+			// close with it unread resets the connection, and the answer
+			// is lost with it.
+			io.Copy(io.Discard, c)
 		}()
 	}
 }
