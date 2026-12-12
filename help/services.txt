@@ -123,9 +123,9 @@ Testpilot runs it with one of these words.
             it needs, one NAME=value to a line
 
 It has a minute for start and for stop, half a minute for check and for
-a stop with TESTPILOT_GONE, and no limit for setup. It should exit with
-an error if something goes wrong. Stopping a runner that is already gone
-is not an error.
+a stop with TESTPILOT_GONE, and no limit for setup. It may print 64 KB,
+and as much again of errors. It should exit with an error if something
+goes wrong. Stopping a runner that is already gone is not an error.
 
 Busy services
 

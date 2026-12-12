@@ -149,17 +149,41 @@ func (s *script) run(ctx context.Context, verb string, vars ...string) (string, 
 	cmd.Env = slices.Concat(os.Environ(), s.env, vars)
 	ownGroup(cmd)
 	cmd.WaitDelay = 5 * time.Second
-	out, err := cmd.Output()
-	if exit, ok := errors.AsType[*exec.ExitError](err); ok {
-		err = fmt.Errorf("%w\n%s", err, bytes.TrimSpace(exit.Stderr))
-		if _, said, ok := strings.Cut(string(exit.Stderr), waitLine); ok {
+	var out, errs head
+	cmd.Stdout, cmd.Stderr = &out, &errs
+	err := cmd.Run()
+	if _, ok := errors.AsType[*exec.ExitError](err); ok {
+		err = fmt.Errorf("%w\n%s", err, bytes.TrimSpace(errs.kept))
+		if _, said, ok := strings.Cut(string(errs.kept), waitLine); ok {
 			secs, _ := strconv.Atoi(strings.TrimSpace(strings.SplitN(said, "\n", 2)[0]))
 			err = fmt.Errorf("%w\n%w", s.limit.rest(time.Duration(secs)*time.Second), err)
 		}
+	}
+	if err == nil && out.more {
+		err = fmt.Errorf("it printed more than %d KB", scriptMost>>10)
 	}
 	if err != nil {
 		return "", fmt.Errorf("%s %s failed, %w", s.path, verb, err)
 	}
 	s.limit.served()
-	return strings.TrimSpace(string(out)), nil
+	return strings.TrimSpace(string(out.kept)), nil
+}
+
+// scriptMost is how much of what a script prints is held, of its answer and
+// of its errors each. A key goes to the machine in a variable, and Linux takes
+// none over 128 KB.
+const scriptMost = 64 << 10
+
+// A head holds the start of what is written to it, up to scriptMost, and
+// notes whether there was more.
+type head struct {
+	kept []byte
+	more bool
+}
+
+func (s *head) Write(p []byte) (int, error) {
+	keep := min(len(p), scriptMost-len(s.kept))
+	s.kept = append(s.kept, p[:keep]...)
+	s.more = s.more || keep < len(p)
+	return len(p), nil
 }

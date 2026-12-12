@@ -129,9 +129,9 @@ lo ejecuta con una de estas palabras.
             necesita, una NOMBRE=valor por línea
 
 Tiene un minuto para start y para stop, medio minuto para check y para
-un stop con TESTPILOT_GONE, y ningún límite para setup. Debe salir con
-un error si algo va mal. Eliminar un runner que ya no existe no es un
-error.
+un stop con TESTPILOT_GONE, y ningún límite para setup. Puede imprimir
+64 KB, y otro tanto de errores. Debe salir con un error si algo va mal.
+Eliminar un runner que ya no existe no es un error.
 
 Servicios ocupados
 
