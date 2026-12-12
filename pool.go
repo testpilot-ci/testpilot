@@ -147,12 +147,14 @@ func (p *pool) serve(l net.Listener) {
 			}
 			json.NewEncoder(c).Encode(p.get())
 			if word == "drain\n" {
-				// The caller sends no more, so this waits for either
-				// end to go, and holds the connection meanwhile.
 				c.SetDeadline(time.Time{})
 				defer context.AfterFunc(p.gone, func() { c.Close() })()
-				io.Copy(io.Discard, c)
 			}
+			// Whatever the caller sent past its word is dropped, not held,
+			// until either end goes or the deadline passes. On Windows a
+			// close with it unread resets the connection, and the answer
+			// is lost with it.
+			io.Copy(io.Discard, c)
 		}()
 	}
 }
