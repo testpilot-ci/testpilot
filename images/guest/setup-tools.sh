@@ -3,6 +3,7 @@
 # with a browser, to an Ubuntu image. It is a script for build-qemu.sh, and
 # images/linux/tools.Dockerfile runs it too.
 set -euo pipefail
+. "$(dirname "$0")/fetch.sh"
 
 packages=(
   build-essential clang cmake ninja-build autoconf automake libtool pkg-config gdb
@@ -20,12 +21,12 @@ sudo -E apt-get install -yq --no-install-recommends "${packages[@]}"
 
 case "$(uname -m)" in arm64|aarch64) node=arm64 ;; *) node=x64 ;; esac
 dist=https://nodejs.org/dist/latest-v24.x
-file=$(curl -fsSL "$dist/SHASUMS256.txt" | grep -o "node-.*-linux-$node\.tar\.xz")
-curl -fsSL "$dist/$file" | sudo tar xJ -C /usr/local --strip-components 1
+file=$(fetch - "$dist/SHASUMS256.txt" | grep -o "node-.*-linux-$node\.tar\.xz")
+fetch - "$dist/$file" | sudo tar xJ -C /usr/local --strip-components 1
 
 # The command chromium starts Chrome with what a browser needs inside a
 # container, where the container is its sandbox.
-curl -fsSL -o /tmp/chrome.deb "https://dl.google.com/linux/direct/google-chrome-stable_current_$(dpkg --print-architecture).deb"
+fetch /tmp/chrome.deb "https://dl.google.com/linux/direct/google-chrome-stable_current_$(dpkg --print-architecture).deb"
 sudo -E apt-get install -yq --no-install-recommends /tmp/chrome.deb
 rm /tmp/chrome.deb
 printf '#!/bin/sh\nexec google-chrome --no-sandbox --disable-dev-shm-usage "$@"\n' | sudo tee /usr/local/bin/chromium >/dev/null

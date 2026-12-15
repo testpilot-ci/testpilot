@@ -8,6 +8,8 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
+	"crypto/sha1"
+	"crypto/sha256"
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
@@ -27,6 +29,7 @@ import (
 	"regexp"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -2859,5 +2862,738 @@ func TestGuestOutlivesItsWatcher(t *testing.T) {
 		if _, missing := os.Stat(filepath.Join(bin, "done")); line != "first\n" || err != nil || missing != nil {
 			t.Errorf("%s printed %q, %v, and its runner's job was cut short: %v", script, line, err, missing)
 		}
+	}
+}
+
+// The guest's scripts download with fetch, which ends a try that hangs,
+// goes on from where a cut try stopped, says how a slow one goes, takes a
+// second address in turn, and ends with a line that says from where and how
+// fast, never handing on half a file.
+func TestGuestFetch(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the guest's scripts need bash")
+	}
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "slow"), bytes.Repeat([]byte("0123456789"), 10), 0o600)
+	// The pretend curl serves slow at 10 bytes a second, from where -C -
+	// says, until --max-time, fails twice before it serves flaky, never
+	// answers for hang or down, and serves up at once.
+	os.WriteFile(filepath.Join(dir, "curl"), []byte(`#!/bin/bash
+out=/dev/stdout resume= max=600
+while [ $# -gt 1 ]; do case $1 in -o) out=$2; shift ;; -C) resume=yes; shift ;; --max-time) max=$2; shift ;; esac; shift; done
+echo "$1" >> "$DIR/asked"
+case ${1##*/} in
+hang) exec sleep 600 ;;
+down) echo "curl: (7) Failed to connect" >&2; exit 7 ;;
+up) echo whole > "$out" ;;
+flaky) n=$(cat "$DIR/n" 2>/dev/null || echo 0); echo $((n + 1)) > "$DIR/n"
+  [ "$n" -ge 2 ] || { echo "curl: (7) Failed to connect" >&2; exit 7; }
+  echo whole > "$out" ;;
+slow) [ -n "$resume" ] || : > "$out"
+  for _ in $(seq "$max"); do
+    have=$(wc -c < "$out"); [ "$have" -lt 100 ] || exit 0
+    tail -c +$((have + 1)) "$DIR/slow" | head -c 10 >> "$out"; sleep 1
+  done
+  [ "$(wc -c < "$out")" -lt 100 ] || exit 0
+  echo "curl: (28) Operation timed out" >&2; exit 28 ;;
+esac
+`), 0o755)
+	fetch := func(most, line string) (string, []string, time.Duration, error) {
+		os.Remove(filepath.Join(dir, "asked"))
+		cmd := exec.Command("bash", "-c", "set -euo pipefail; . images/guest/fetch.sh; "+line)
+		cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"), "DIR="+dir, "FETCH_MOST="+most)
+		began := time.Now()
+		out, err := cmd.CombinedOutput()
+		asked, _ := os.ReadFile(filepath.Join(dir, "asked"))
+		return string(out), strings.Fields(string(asked)), time.Since(began), err
+	}
+	got := filepath.Join(dir, "got")
+	// A try is a third of 15 seconds, so the slow file comes in two, the
+	// second going on from where the first was cut, with a line a second.
+	// Its sum is checked after, so it may go on from the middle.
+	out, asked, _, err := fetch("15", "FETCH_CHECKED=yes fetch "+got+" https://h.example/slow")
+	if b, _ := os.ReadFile(got); err != nil || string(b) != strings.Repeat("0123456789", 10) || len(asked) != 2 || !strings.Contains(out, "fetching https://h.example/slow, ") || !strings.Contains(out, " bytes so far, at ") {
+		t.Errorf("the slow file gave %v, %q after %q, and %q", err, b, asked, out)
+	}
+	// One that fails twice and then answers is tried again.
+	out, asked, _, err = fetch("180", "fetch - https://h.example/flaky")
+	if err != nil || out != "whole\n" || len(asked) != 3 {
+		t.Errorf("the flaky one gave %v, %q after %q", err, out, asked)
+	}
+	// A second address is taken in turn.
+	out, asked, _, err = fetch("180", "fetch - https://a.example/down https://b.example/up")
+	if err != nil || out != "whole\n" || !slices.Equal(asked, []string{"https://a.example/down", "https://b.example/up"}) {
+		t.Errorf("the second address gave %v, %q after %q", err, out, asked)
+	}
+	// A curl that hangs is ended at its try's end, and nothing of it is
+	// handed on, to a pipe or a file.
+	os.Remove(got)
+	out, _, took, err := fetch("3", "{ fetch - https://h.example/hang | wc -c; } || true; fetch "+got+" https://h.example/hang")
+	if _, none := os.Stat(got); err == nil || took > 20*time.Second || !strings.HasPrefix(out, "0\n") && !strings.Contains(out, "\n0\n") || none == nil ||
+		!strings.Contains(out, "https://h.example/hang could not be fetched in ") || !strings.Contains(out, "as h.example gave 0 bytes of it at 0 bytes a second. The last try ended with no word from curl, as it was stopped\n") {
+		t.Errorf("the hanging one gave %v after %s, %q", err, took, out)
+	}
+	// One too slow for the time it has ends with what it got and how fast.
+	out, _, _, err = fetch("6", "fetch - https://h.example/slow | wc -c")
+	if err == nil || !regexp.MustCompile(`https://h.example/slow could not be fetched in \d+ seconds and (one try|\d tries), as h.example gave [1-9]\d* bytes of it at [1-9]\d* bytes a second. The last try ended with curl: \(28\) Operation timed out\n`).MatchString(out) {
+		t.Errorf("the too slow one gave %v, %q", err, out)
+	}
+	// Every download of the guest's scripts is a fetch, but for the newest
+	// runner's version.
+	files, _ := filepath.Glob("images/guest/setup-*.sh")
+	for _, name := range files {
+		b, _ := os.ReadFile(name)
+		for _, line := range strings.Split(string(b), "\n") {
+			if strings.Contains(line, "curl -") && !strings.Contains(line, "--connect-timeout 20 -m 60 --retry 3 https://github.com/actions/runner/releases/latest") {
+				t.Errorf("%s downloads with curl, %s", name, line)
+			}
+		}
+		if !strings.Contains(string(b), "fetch.sh") {
+			t.Errorf("%s has no fetch", name)
+		}
+	}
+}
+
+// A fetch whose script is stopped from outside, by a signal to the script
+// alone, to the shell of a pipe, or to its whole group, as Ctrl-C does,
+// leaves no download running, no watcher and no file behind.
+func TestGuestFetchStopped(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the guest's scripts need bash")
+	}
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "curl"), []byte("#!/bin/sh\necho $$ > \"$DIR/curl.pid\"\nexec sleep 600\n"), 0o755)
+	here, _ := os.Getwd()
+	for _, c := range []struct{ line, kill string }{
+		{"fetch " + filepath.Join(dir, "got") + " https://h.example/hang", "kill $!"},
+		{"fetch - https://h.example/hang | wc -c", "kill $!"},
+		{"fetch " + filepath.Join(dir, "got") + " https://h.example/hang", "kill -INT -- -$!"},
+		{"fetch - https://h.example/hang | wc -c", "kill -TERM -- -$!"},
+	} {
+		tmp := filepath.Join(dir, "tmp")
+		os.RemoveAll(tmp)
+		os.Mkdir(tmp, 0o700)
+		os.Remove(filepath.Join(dir, "curl.pid"))
+		// Job control gives the script a group of its own, as a terminal does.
+		cmd := exec.Command("bash", "-c", `set -m
+TMPDIR="$DIR/tmp" bash -c 'set -euo pipefail; . "$0/images/guest/fetch.sh"; `+c.line+`' "$HERE" &
+until [ -s "$DIR/curl.pid" ]; do sleep 0.1; done
+sleep 1.5
+`+c.kill)
+		cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"), "DIR="+dir, "HERE="+here, "FETCH_MOST=600")
+		began := time.Now()
+		// It is over once nothing holds its output, the download and the
+		// watcher among them.
+		out, _ := cmd.CombinedOutput()
+		took := time.Since(began)
+		pid, _ := os.ReadFile(filepath.Join(dir, "curl.pid"))
+		left, _ := os.ReadDir(tmp)
+		if took > 15*time.Second || len(left) > 0 || exec.Command("kill", "-0", strings.TrimSpace(string(pid))).Run() == nil {
+			t.Errorf("after %s, %s left %d files after %s, and its download is running or not, %q", c.kill, c.line, len(left), took, out)
+		}
+	}
+}
+
+// A script whose trap on EXIT waits for its children, and that is stopped
+// as Ctrl-C stops it in the middle of a fetch, ends once the try has, here
+// 20 seconds, and the watcher with it.
+func TestGuestFetchStoppedWhereTheScriptWaits(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the guest's scripts need bash")
+	}
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "curl"), []byte("#!/bin/sh\necho $$ > \"$DIR/curl.pid\"\nexec sleep 20\n"), 0o755)
+	here, _ := os.Getwd()
+	cmd := exec.Command("bash", "-c", `set -m
+bash -c 'set -euo pipefail; . "$0/images/guest/fetch.sh"; trap "wait || true; echo the trap ended" EXIT; fetch "$DIR/got" https://h.example/hang' "$HERE" &
+until [ -s "$DIR/curl.pid" ]; do sleep 0.1; done
+sleep 1.5
+kill -INT -- -$!
+sleep 40
+if kill -0 $! 2>/dev/null; then echo "the script still runs 40 seconds after it was stopped"; kill -KILL -- -$!; fi`)
+	cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"), "DIR="+dir, "HERE="+here, "FETCH_MOST=600")
+	out, _ := cmd.CombinedOutput()
+	if strings.Contains(string(out), "still runs") || !strings.Contains(string(out), "the trap ended") {
+		t.Errorf("stopped where the script waits, it gave %q", out)
+	}
+}
+
+// A try that ends at once is over at once, and not a second later, when the
+// watcher's sleep would end.
+func TestGuestFetchQuick(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the guest's scripts need bash")
+	}
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "curl"), []byte("#!/bin/sh\nwhile [ \"$1\" != -o ]; do shift; done\necho whole > \"$2\"\n"), 0o755)
+	cmd := exec.Command("bash", "-c", "set -euo pipefail; . images/guest/fetch.sh; for _ in 1 2 3 4 5; do fetch - https://h.example/file; done")
+	cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"))
+	began := time.Now()
+	out, err := cmd.CombinedOutput()
+	if took := time.Since(began); err != nil || string(out) != strings.Repeat("whole\n", 5) || took > 2*time.Second {
+		t.Errorf("five quick fetches took %s and gave %v, %q", took, err, out)
+	}
+}
+
+// What no other try can mend ends a fetch at once with its one line: an
+// address that is not there or cannot be read, a full disk, a file over the
+// most. A server that is busy for now is asked again.
+func TestGuestFetchEndsAtOnce(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the guest's scripts need bash")
+	}
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "curl"), []byte(`#!/bin/bash
+while [ $# -gt 1 ]; do [ "$1" = -o ] && out=$2; shift; done
+echo "$1" >> "$DIR/asked"
+case ${1##*/} in
+gone) echo "curl: (22) The requested URL returned error: 404" >&2; exit 22 ;;
+bad) echo "curl: (3) URL using bad/illegal format or missing URL" >&2; exit 3 ;;
+full) echo "curl: (23) Failure writing output to destination" >&2; exit 23 ;;
+huge) echo "curl: (63) Exceeded the maximum allowed file size (2000000000)" >&2; exit 63 ;;
+busy) [ -e "$DIR/busy" ] || { touch "$DIR/busy"; echo "curl: (22) The requested URL returned error: 503" >&2; exit 22; }
+  echo whole > "$out" ;;
+esac
+`), 0o755)
+	for name, asks := range map[string]int{"gone": 1, "bad": 1, "full": 1, "huge": 1, "busy": 2} {
+		os.Remove(filepath.Join(dir, "asked"))
+		cmd := exec.Command("bash", "-c", "set -euo pipefail; . images/guest/fetch.sh; fetch - https://h.example/"+name)
+		cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"), "DIR="+dir, "FETCH_MOST=180")
+		began := time.Now()
+		out, err := cmd.CombinedOutput()
+		asked, _ := os.ReadFile(filepath.Join(dir, "asked"))
+		n, took := len(strings.Fields(string(asked))), time.Since(began)
+		if name == "busy" {
+			if err != nil || string(out) != "whole\n" || n != asks {
+				t.Errorf("a busy server gave %v, %q after %d asks", err, out, n)
+			}
+			continue
+		}
+		// One that ended within a second says so truly, and not "in 1 seconds".
+		if !regexp.MustCompile(`could not be fetched in (under )?a second and one try`).Match(out) {
+			t.Errorf("%s did not say truly how soon it ended, %q", name, out)
+		}
+		if err == nil || n != asks || took > 10*time.Second || strings.Count(string(out), "\n") != 1 || !strings.Contains(string(out), "https://h.example/"+name+" could not be fetched in ") {
+			t.Errorf("%s was asked for %d times in %s, and gave %v, %q", name, n, took, err, out)
+		}
+	}
+}
+
+// A host that refuses at once is tried until FETCH_MOST, and the fetch says
+// how it goes once a fifteenth of that, across its tries as within one.
+func TestGuestFetchSaysAcrossTries(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the guest's scripts need bash")
+	}
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "curl"), []byte("#!/bin/sh\necho \"curl: (7) Failed to connect to h.example port 443\" >&2\nexit 7\n"), 0o755)
+	cmd := exec.Command("bash", "-c", "set -euo pipefail; . images/guest/fetch.sh; fetch - https://h.example/file")
+	cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"), "FETCH_MOST=30")
+	out, err := cmd.CombinedOutput()
+	lines := strings.Count(string(out), "fetching https://h.example/file, 0 bytes so far, and its last try ended with curl: (7) Failed to connect")
+	if err == nil || lines < 8 || lines > 16 || !regexp.MustCompile(`could not be fetched in 3\d seconds and [1-3]\d tries`).Match(out) {
+		t.Errorf("a refusing host said %d lines, %v, %q", lines, err, out)
+	}
+}
+
+// fetchServer serves, for fetch with the real curl, a file of size bytes at
+// /range/SIZE, which heeds a Range, and at /changes/SIZE, which is another
+// file at each ask. With ?cut=N each answer ends after N bytes, and with
+// ?once=1 only the first does, and with ?lie=1 each says it has a byte more
+// than it sends. It notes each ask and
+// its Range.
+func fetchServer(t *testing.T) (*httptest.Server, func() []string) {
+	var mu sync.Mutex
+	var asked []string
+	asks := map[string]int{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		asked = append(asked, r.URL.Path+" "+r.Header.Get("Range"))
+		asks[r.URL.Path]++
+		n := asks[r.URL.Path]
+		mu.Unlock()
+		if strings.HasPrefix(r.URL.Path, "/missing") {
+			http.NotFound(w, r)
+			return
+		}
+		parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
+		size, _ := strconv.Atoi(parts[len(parts)-1])
+		salt := 0
+		if parts[0] == "changes" {
+			salt = n
+		}
+		body := make([]byte, size)
+		for i := range body {
+			body[i] = byte((i*7 + salt) % 251)
+		}
+		// /stall/SIZE sends half of the file at the first ask and is then cut,
+		// sends nothing at the second for longer than a try, and then serves
+		// as it should, ranges too.
+		if parts[0] == "stall" {
+			switch n {
+			case 1:
+				w.Header().Set("Content-Length", strconv.Itoa(size))
+				w.Write(body[:size/2])
+				panic(http.ErrAbortHandler)
+			case 2:
+				select {
+				case <-r.Context().Done():
+				case <-time.After(16 * time.Second):
+				}
+				panic(http.ErrAbortHandler)
+			}
+			http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(body))
+			return
+		}
+		// /past/WAY/SIZE sends all of the file at the first ask but ends as
+		// if it had more, and answers a range past the end in WAY: 416 with
+		// the size (zero), 416 alone (bare), 416 cut short (broken), 500
+		// (error), or a connection closed with no word (reset).
+		if parts[0] == "past" {
+			start := -1
+			if rg := r.Header.Get("Range"); rg != "" {
+				start, _ = strconv.Atoi(strings.TrimSuffix(strings.TrimPrefix(rg, "bytes="), "-"))
+			}
+			switch {
+			case n == 1:
+				w.Header().Set("Content-Length", strconv.Itoa(size+1))
+				w.Write(body)
+				panic(http.ErrAbortHandler)
+			case start < size:
+				http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(body))
+			case parts[1] == "zero":
+				w.Header().Set("Content-Range", fmt.Sprintf("bytes */%d", size))
+				w.WriteHeader(http.StatusRequestedRangeNotSatisfiable)
+			case parts[1] == "bare":
+				w.WriteHeader(http.StatusRequestedRangeNotSatisfiable)
+			case parts[1] == "broken":
+				w.Header().Set("Content-Length", "100")
+				w.WriteHeader(http.StatusRequestedRangeNotSatisfiable)
+				w.Write([]byte("0123456789"))
+				panic(http.ErrAbortHandler)
+			case parts[1] == "error":
+				http.Error(w, "no", http.StatusInternalServerError)
+			default:
+				conn, _, _ := w.(http.Hijacker).Hijack()
+				conn.Close()
+			}
+			return
+		}
+		cut, _ := strconv.Atoi(r.URL.Query().Get("cut"))
+		if r.URL.Query().Get("lie") != "" {
+			start := 0
+			if rg := r.Header.Get("Range"); rg != "" {
+				start, _ = strconv.Atoi(strings.TrimSuffix(strings.TrimPrefix(rg, "bytes="), "-"))
+				if start >= size {
+					w.Header().Set("Content-Range", fmt.Sprintf("bytes */%d", size))
+					w.WriteHeader(http.StatusRequestedRangeNotSatisfiable)
+					return
+				}
+				w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, size, size+1))
+				w.Header().Set("Content-Length", strconv.Itoa(size+1-start))
+				w.WriteHeader(http.StatusPartialContent)
+			} else {
+				w.Header().Set("Content-Length", strconv.Itoa(size+1))
+			}
+			w.Write(body[start:])
+			panic(http.ErrAbortHandler)
+		}
+		if cut > 0 && (n == 1 || r.URL.Query().Get("once") == "") {
+			w = &cutWriter{ResponseWriter: w, left: cut}
+		}
+		http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(body))
+	}))
+	t.Cleanup(srv.Close)
+	return srv, func() []string { mu.Lock(); defer mu.Unlock(); return slices.Clone(asked) }
+}
+
+// cutWriter ends an answer after left bytes of its body, as a connection
+// that breaks.
+type cutWriter struct {
+	http.ResponseWriter
+	left int
+}
+
+func (c *cutWriter) Write(b []byte) (int, error) {
+	if len(b) > c.left {
+		c.ResponseWriter.Write(b[:c.left])
+		panic(http.ErrAbortHandler)
+	}
+	c.left -= len(b)
+	return c.ResponseWriter.Write(b)
+}
+
+// fetch against the real curl and a server of its own. A file whose sum the
+// caller checks goes on from where a cut try stopped. Any other is asked for
+// whole at each try, so that one that changed between two is never joined
+// from both. A part that is whole, which the server answers with 416, is
+// asked for anew after a second such try, and an address that is not
+// there ends it at once.
+func TestGuestFetchRealCurl(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the guest's scripts need bash")
+	}
+	if _, err := exec.LookPath("curl"); err != nil {
+		t.Skip("there is no curl")
+	}
+	srv, asked := fetchServer(t)
+	dir := t.TempDir()
+	body := func(size, salt int) string {
+		b := make([]byte, size)
+		for i := range b {
+			b[i] = byte((i*7 + salt) % 251)
+		}
+		return string(b)
+	}
+	fetch := func(env, line string) (string, error) {
+		cmd := exec.Command("bash", "-c", "set -euo pipefail; . images/guest/fetch.sh; "+line)
+		cmd.Env = append(os.Environ(), "FETCH_MOST=12", env)
+		out, err := cmd.CombinedOutput()
+		return string(out), err
+	}
+	got := filepath.Join(dir, "got")
+	out, err := fetch("FETCH_CHECKED=yes", "fetch "+got+" '"+srv.URL+"/range/300000?cut=100000'")
+	pieces := asked()
+	for _, a := range pieces[1:] {
+		if !strings.HasPrefix(a, "/range/300000 bytes=") {
+			pieces = nil
+		}
+	}
+	if b, _ := os.ReadFile(got); err != nil || string(b) != body(300000, 0) || len(pieces) < 3 || pieces[0] != "/range/300000 " {
+		t.Errorf("a checked file in three pieces gave %v, %d bytes after %q, %q", err, len(b), asked(), out)
+	}
+	n := len(asked())
+	out, err = fetch("FETCH_CHECKED=", "fetch "+got+" '"+srv.URL+"/changes/300000?cut=100000&once=1'")
+	if b, _ := os.ReadFile(got); err != nil || string(b) != body(300000, 2) || !slices.Equal(asked()[n:], []string{"/changes/300000 ", "/changes/300000 "}) {
+		t.Errorf("a file that changed gave %v, %d bytes after %q, %q", err, len(b), asked()[n:], out)
+	}
+	n = len(asked())
+	out, err = fetch("FETCH_CHECKED=yes", "fetch - '"+srv.URL+"/range/5000?lie=1' | wc -c")
+	whole := asked()[n:]
+	for i, a := range whole {
+		// The second try in a row that gained nothing is followed by one from
+		// nothing.
+		if i > 0 && strings.HasSuffix(a, "bytes=5000-") && strings.HasSuffix(whole[i-1], "bytes=5000-") && i+1 < len(whole) && whole[i+1] != "/range/5000 " {
+			t.Errorf("after a 416 it asked %q", whole[i+1:])
+			break
+		}
+	}
+	if err == nil || !strings.Contains(out, "\n0\n") && !strings.HasPrefix(out, "0\n") || len(whole) < 4 {
+		t.Errorf("a part that is whole gave %v, %q after %q", err, out, whole)
+	}
+	n = len(asked())
+	out, err = fetch("", "fetch - '"+srv.URL+"/missing/file'")
+	if err == nil || len(asked()) != n+1 || !strings.Contains(out, "The last try ended with curl: (22) The requested URL returned error: 404") {
+		t.Errorf("an address that is not there gave %v, %q after %q", err, out, asked()[n:])
+	}
+}
+
+// A fetch given an hour still says how it goes once a minute.
+func TestGuestFetchMinute(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the guest's scripts need bash")
+	}
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "curl"), []byte("#!/bin/sh\nexec sleep 600\n"), 0o755)
+	cmd := exec.Command("timeout", "64", "bash", "-c", "set -euo pipefail; . images/guest/fetch.sh; fetch - https://h.example/hang")
+	cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"), "FETCH_MOST=3600")
+	out, _ := cmd.CombinedOutput()
+	if !strings.Contains(string(out), "fetching https://h.example/hang, 0 bytes so far") {
+		t.Errorf("in 64 seconds it said %q", out)
+	}
+}
+
+// fetch as bash 3.2 has it, which macOS has: with no BASHPID, the loop of a
+// fetch in a pipe ends when its script is stopped, and wc's padding is not
+// in the line a minute. A FETCH_MOST that is not a whole number of seconds
+// above 0 is refused with a line that says so, and no line of fetch.sh is
+// over 80 letters.
+func TestGuestFetchOldBash(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the guest's scripts need bash")
+	}
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "curl"), []byte("#!/bin/sh\necho ask >> \"$DIR/asked\"\nexec sleep 600\n"), 0o755)
+	os.WriteFile(filepath.Join(dir, "wc"), []byte("#!/bin/sh\nprintf '%8d\\n' \"$(/usr/bin/env -i PATH=/usr/bin:/bin wc \"$@\")\"\n"), 0o755)
+	here, _ := os.Getwd()
+	cmd := exec.Command("bash", "-c", `bash -c 'unset BASHPID; set -euo pipefail; . "$0/images/guest/fetch.sh"; fetch - https://h.example/hang | cat' "$HERE" &
+until [ -s "$DIR/asked" ]; do sleep 0.1; done
+sleep 2.5
+kill $!
+sleep 4`)
+	cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"), "DIR="+dir, "HERE="+here, "FETCH_MOST=30")
+	out, _ := cmd.CombinedOutput()
+	asked, _ := os.ReadFile(filepath.Join(dir, "asked"))
+	if n := strings.Count(string(asked), "ask"); n != 1 || !strings.Contains(string(out), "fetching https://h.example/hang, 0 bytes so far") {
+		t.Errorf("stopped, it asked %d times and said %q", n, out)
+	}
+	for _, most := range []string{"0", "-5", "abc", "0900", "1.5"} {
+		cmd := exec.Command("bash", "-c", "set -euo pipefail; . images/guest/fetch.sh; fetch - https://h.example/hang")
+		cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"), "DIR="+dir, "FETCH_MOST="+most)
+		if out, err := cmd.CombinedOutput(); err == nil || string(out) != "FETCH_MOST is "+most+", and must be a whole number of seconds above 0\n" {
+			t.Errorf("FETCH_MOST=%s gave %v, %q", most, err, out)
+		}
+	}
+	b, _ := os.ReadFile("images/guest/fetch.sh")
+	for i, line := range strings.Split(string(b), "\n") {
+		if len(line) > 80 && !strings.Contains(line, "command curl ") {
+			t.Errorf("line %d of fetch.sh is %d letters long", i+1, len(line))
+		}
+	}
+}
+
+// A caller that has a fetch of its own keeps it, so that one may be given
+// to the setup scripts.
+func TestGuestFetchKept(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the guest's scripts need bash")
+	}
+	out, err := exec.Command("bash", "-c", "fetch() { echo mine $*; }; . images/guest/fetch.sh; fetch - https://h.example/file").CombinedOutput()
+	if err != nil || string(out) != "mine - https://h.example/file\n" {
+		t.Errorf("the caller's fetch gave %v, %q", err, out)
+	}
+}
+
+// A fetch given two addresses asks the second when the first says the file
+// is not there, as GitLab's runner is asked of two, and ends at once only
+// when each has said so.
+func TestGuestFetchSecondAddressAfterNotFound(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the guest's scripts need bash")
+	}
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "curl"), []byte(`#!/bin/bash
+out=/dev/stdout
+while [ $# -gt 1 ]; do [ "$1" = -o ] && out=$2; shift; done
+echo "$1" >> "$DIR/asked"
+case $1 in
+*a.example*) echo "curl: (22) The requested URL returned error: 404" >&2; exit 22 ;;
+*b.example*) echo whole > "$out" ;;
+*) echo "curl: (22) The requested URL returned error: 404" >&2; exit 22 ;;
+esac
+`), 0o755)
+	fetch := func(line string) (string, []string, error) {
+		os.Remove(filepath.Join(dir, "asked"))
+		cmd := exec.Command("bash", "-c", "set -euo pipefail; . images/guest/fetch.sh; "+line)
+		cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"), "DIR="+dir, "FETCH_MOST=60")
+		out, err := cmd.CombinedOutput()
+		asked, _ := os.ReadFile(filepath.Join(dir, "asked"))
+		return string(out), strings.Fields(string(asked)), err
+	}
+	if out, asked, err := fetch("fetch - https://a.example/file https://b.example/file"); err != nil || out != "whole\n" {
+		t.Errorf("with the first address not there it gave %v, %q after asking %q", err, out, asked)
+	}
+	if out, asked, err := fetch("fetch - https://a.example/file https://c.example/file"); err == nil || len(asked) != 2 {
+		t.Errorf("with neither address there it gave %v, %q after asking %q", err, out, asked)
+	}
+}
+
+// A file that is not checked after, and so starts anew at each try, comes
+// when it needs more than a third of FETCH_MOST and less than all of it,
+// here 15 seconds of 30, and a try that starts anew never says it went at a
+// speed below nothing.
+func TestGuestFetchUncheckedNeedsMoreThanATry(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the guest's scripts need bash")
+	}
+	dir := t.TempDir()
+	// The pretend curl writes 10 bytes a second, from nothing unless -C is
+	// given, and ends with 28 at --max-time. Asked for cut, it ends with 18
+	// after 4 seconds.
+	os.WriteFile(filepath.Join(dir, "curl"), []byte(`#!/bin/bash
+out=/dev/stdout resume= max=600
+while [ $# -gt 1 ]; do case $1 in -o) out=$2; shift ;; -C) resume=yes; shift ;; --max-time) max=$2; shift ;; esac; shift; done
+[ -n "$resume" ] || : > "$out"
+[ "${1##*/}" != cut ] || max=4
+for _ in $(seq "$max"); do
+  [ "$(wc -c < "$out")" -lt 150 ] || exit 0
+  printf 0123456789 >> "$out"; sleep 1
+done
+[ "${1##*/}" != cut ] || { echo "curl: (18) transfer closed" >&2; exit 18; }
+[ "$(wc -c < "$out")" -lt 150 ] || exit 0
+echo "curl: (28) Operation timed out" >&2; exit 28
+`), 0o755)
+	run := func(most, line string) (string, error) {
+		cmd := exec.Command("bash", "-c", "set -euo pipefail; . images/guest/fetch.sh; "+line)
+		cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"), "FETCH_MOST="+most)
+		out, err := cmd.CombinedOutput()
+		return string(out), err
+	}
+	if out, err := run("30", "fetch - https://h.example/file | wc -c"); err != nil || !strings.HasSuffix(strings.TrimSpace(out), "150") {
+		t.Errorf("a file of 15 seconds, given 30, gave %v, %.300q", err, out)
+	}
+	if out, _ := run("30", "fetch - https://h.example/cut"); strings.Contains(out, "at -") || !strings.Contains(out, "bytes a second") {
+		t.Errorf("a try that starts anew said %q", out)
+	}
+}
+
+// A part that is already whole, asked for again from its end, is answered
+// as each host likes: 416 with curl ending well or not, a stream cut short,
+// an error, a connection closed. Whatever the answer, a resumed try that
+// ended badly and gained nothing is followed by one from nothing, so the
+// file comes whole within its time.
+func TestGuestFetchWholePartAnyAnswer(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the guest's scripts need bash")
+	}
+	if _, err := exec.LookPath("curl"); err != nil {
+		t.Skip("there is no curl")
+	}
+	srv, asked := fetchServer(t)
+	for _, way := range []string{"zero", "bare", "broken", "error", "reset"} {
+		n := len(asked())
+		cmd := exec.Command("bash", "-c", "set -euo pipefail; . images/guest/fetch.sh; fetch - '"+srv.URL+"/past/"+way+"/5000' | wc -c")
+		cmd.Env = append(os.Environ(), "FETCH_MOST=20", "FETCH_CHECKED=yes")
+		began := time.Now()
+		out, err := cmd.CombinedOutput()
+		if took := time.Since(began); err != nil || !strings.HasSuffix(string(out), "5000\n") || took > 20*time.Second {
+			t.Errorf("%s gave %v after %s and %q, %q", way, err, took, asked()[n:], out)
+		}
+	}
+}
+
+// A host that ends each try badly, even one that handed the whole file, as
+// dl.google.com's HTTP/2 did with curl 8.5, is no failure where the caller
+// knows the file's sum, given as FETCH_SUM in SHA-256 or SHA-1: a part that
+// has it is whole. One whose part has another sum is tried until its time.
+func TestGuestFetchSumKnown(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the guest's scripts need bash")
+	}
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "curl"), []byte(`#!/bin/bash
+resume=
+for a; do [ "$a" = -C ] && resume=yes; [ "$prev" = -o ] && out=$a; prev=$a; done
+echo ask >> "$DIR/asked"
+[ -n "$resume" ] && [ -s "$out" ] || echo whole > "$out"
+echo "curl: (92) HTTP/2 stream 1 was not closed cleanly: PROTOCOL_ERROR (err 1)" >&2
+exit 92
+`), 0o755)
+	for sum, ok := range map[string]bool{
+		fmt.Sprintf("%x", sha256.Sum256([]byte("whole\n"))): true,
+		fmt.Sprintf("%x", sha1.Sum([]byte("whole\n"))):      true,
+		fmt.Sprintf("%x", sha256.Sum256([]byte("other\n"))): false,
+	} {
+		os.Remove(filepath.Join(dir, "asked"))
+		cmd := exec.Command("bash", "-c", "set -euo pipefail; . images/guest/fetch.sh; fetch - https://h.example/file")
+		cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"), "DIR="+dir, "FETCH_MOST=8", "FETCH_CHECKED=yes", "FETCH_SUM="+sum)
+		out, err := cmd.CombinedOutput()
+		asked, _ := os.ReadFile(filepath.Join(dir, "asked"))
+		n := strings.Count(string(asked), "ask")
+		if ok && (err != nil || string(out) != "whole\n" || n != 1) || !ok && (err == nil || n < 3) {
+			t.Errorf("with the sum %s it gave %v after %d asks, %q", sum, err, n, out)
+		}
+	}
+}
+
+// A host that stalls for a whole try, after a part has come, as the slow
+// host this work began with did, then recovers: the part is kept and gone
+// on from, as a part is started anew only after two tries in a row that
+// went on from it gained nothing.
+func TestGuestFetchStallKeepsPart(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the guest's scripts need bash")
+	}
+	if _, err := exec.LookPath("curl"); err != nil {
+		t.Skip("there is no curl")
+	}
+	srv, asked := fetchServer(t)
+	cmd := exec.Command("bash", "-c", "set -euo pipefail; . images/guest/fetch.sh; fetch - '"+srv.URL+"/stall/100000' | wc -c")
+	cmd.Env = append(os.Environ(), "FETCH_MOST=40", "FETCH_CHECKED=yes")
+	out, err := cmd.CombinedOutput()
+	got := asked()
+	if err != nil || !strings.HasSuffix(string(out), "100000\n") || len(got) != 3 || got[2] != "/stall/100000 bytes=50000-" {
+		t.Errorf("a stalled host gave %v after %q, %q", err, got, out)
+	}
+}
+
+// Where the sum is known: tries that gain nothing keep the part, as the sum
+// settles a whole one, so two quick errors lose nothing; a part that does
+// not have the sum after curl ended well, as a part longer than the file
+// does after a 416, is started from nothing once and then ends the fetch
+// with a plain line; and a machine with no tool to check the sum says so.
+func TestGuestFetchSumRules(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the guest's scripts need bash")
+	}
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "curl"), []byte(`#!/bin/bash
+resume=
+for a; do [ "$a" = -C ] && resume=yes; [ "$prev" = -o ] && out=$a; prev=$a; done
+n=$(($(cat "$DIR/n" 2>/dev/null || echo 0) + 1)); echo $n > "$DIR/n"
+if [ -n "$resume" ] && [ -s "$out" ]; then echo on >> "$DIR/asked"; else echo anew >> "$DIR/asked"; : > "$out"; fi
+case $WAY in
+busy)
+  [ "$n" = 1 ] && { printf who > "$out"; exit 18; }
+  [ "$n" -le 3 ] && { echo "curl: (22) The requested URL returned error: 503" >&2; exit 22; }
+  printf 'le\n' >> "$out" ;;
+long)
+  [ "$n" = 1 ] && { printf 'whole\nmore' > "$out"; exit 18; }
+  [ -s "$out" ] || echo whole > "$out" ;;
+other) [ -s "$out" ] || echo other > "$out" ;;
+esac
+`), 0o755)
+	sum := fmt.Sprintf("%x", sha256.Sum256([]byte("whole\n")))
+	run := func(way, pre string) (string, string, error) {
+		os.Remove(filepath.Join(dir, "asked"))
+		os.Remove(filepath.Join(dir, "n"))
+		cmd := exec.Command("bash", "-c", "set -euo pipefail; . images/guest/fetch.sh; "+pre+"fetch - https://h.example/file")
+		cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"), "DIR="+dir, "FETCH_MOST=30", "FETCH_CHECKED=yes", "FETCH_SUM="+sum, "WAY="+way)
+		out, err := cmd.CombinedOutput()
+		asked, _ := os.ReadFile(filepath.Join(dir, "asked"))
+		return string(out), strings.Join(strings.Fields(string(asked)), " "), err
+	}
+	if out, asked, err := run("busy", ""); err != nil || !strings.HasSuffix(out, "whole\n") || asked != "anew on on on" {
+		t.Errorf("two quick errors gave %v after %q, %q", err, asked, out)
+	}
+	if out, asked, err := run("long", ""); err != nil || !strings.HasSuffix(out, "whole\n") || asked != "anew on anew" {
+		t.Errorf("a part longer than the file gave %v after %q, %q", err, asked, out)
+	}
+	if out, asked, err := run("other", ""); err == nil || asked != "anew anew" || !strings.Contains(out, "The last try ended with a file without the sum it was given\n") {
+		t.Errorf("a file without the sum gave %v after %q, %q", err, asked, out)
+	}
+	// A machine with neither tool has here only what fetch needs besides.
+	bare := t.TempDir()
+	for _, name := range []string{"mktemp", "date", "wc", "cat", "rm", "tail", "grep", "sleep", "bash"} {
+		at, err := exec.LookPath(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		os.Symlink(at, filepath.Join(bare, name))
+	}
+	os.Symlink(filepath.Join(dir, "curl"), filepath.Join(bare, "curl"))
+	cmd := exec.Command("bash", "-c", "set -euo pipefail; . images/guest/fetch.sh; fetch - https://h.example/file")
+	cmd.Env = append(os.Environ(), "PATH="+bare, "DIR="+dir, "FETCH_MOST=30", "FETCH_CHECKED=yes", "FETCH_SUM="+sum, "WAY=other")
+	if out, err := cmd.CombinedOutput(); err == nil || !strings.Contains(string(out), "this machine has neither sha256sum nor shasum to check it\n") {
+		t.Errorf("with no tool to check a sum it gave %v, %q", err, out)
+	}
+	if b, _ := os.ReadFile("images/guest/setup-bitbucket.sh"); !strings.Contains(string(b), `FETCH_CHECKED=yes FETCH_SUM=$sum fetch /tmp/runner.tar.gz`) {
+		t.Error("setup-bitbucket.sh does not give fetch the sum it checks")
+	}
+}
+
+// With two addresses where the first only drips, the first's try has its
+// share of the time and no more, so the second is asked in time.
+func TestGuestFetchDripLeavesTheNext(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the guest's scripts need bash")
+	}
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "curl"), []byte(`#!/bin/bash
+max=600
+while [ $# -gt 1 ]; do case $1 in -o) out=$2; shift ;; --max-time) max=$2; shift ;; esac; shift; done
+echo "$1" >> "$DIR/asked"
+case $1 in
+*a.example*) for _ in $(seq "$max"); do printf x >> "$out"; sleep 1; done
+  echo "curl: (28) Operation timed out" >&2; exit 28 ;;
+*) echo whole > "$out" ;;
+esac
+`), 0o755)
+	cmd := exec.Command("bash", "-c", "set -euo pipefail; . images/guest/fetch.sh; fetch - https://a.example/file https://b.example/file")
+	cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"), "DIR="+dir, "FETCH_MOST=20")
+	out, err := cmd.CombinedOutput()
+	asked, _ := os.ReadFile(filepath.Join(dir, "asked"))
+	if err != nil || !strings.HasSuffix(string(out), "whole\n") {
+		t.Errorf("with the first address dripping it gave %v after %q, %q", err, strings.Fields(string(asked)), out)
 	}
 }

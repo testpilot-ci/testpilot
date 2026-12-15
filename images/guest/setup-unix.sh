@@ -7,16 +7,18 @@
 #   ssh USER@VM testpilot-guest/setup-unix.sh "$(cat vm_key.pub)"
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
+. "$here/fetch.sh"
 pubkey=${1:?usage: setup-unix.sh "<ssh public key>"}
 # GitHub stops sending jobs to old runners, so get the newest.
-version=${RUNNER_VERSION:-$(curl -fsSLo /dev/null -w '%{url_effective}' https://github.com/actions/runner/releases/latest | sed 's/.*v//')}
+version=${RUNNER_VERSION:-}
+[ -n "$version" ] || version=$(curl -fsSLo /dev/null -w '%{url_effective}' --connect-timeout 20 -m 60 --retry 3 https://github.com/actions/runner/releases/latest | sed 's/.*v//') ||
+  { echo "github.com did not say which runner is the newest, as curl says above" >&2; exit 1; }
 
 case "$(uname -s)" in Darwin) os=osx ;; *) os=linux ;; esac
 case "$(uname -m)" in arm64|aarch64) arch=arm64 ;; *) arch=x64 ;; esac
 
 mkdir -p ~/actions-runner ~/.ssh && chmod 700 ~/.ssh
-curl -fsSL "https://github.com/actions/runner/releases/download/v${version}/actions-runner-${os}-${arch}-${version}.tar.gz" \
-  | tar xz -C ~/actions-runner
+fetch - "https://github.com/actions/runner/releases/download/v${version}/actions-runner-${os}-${arch}-${version}.tar.gz" | tar xz -C ~/actions-runner
 [ "$os" = linux ] && sudo ~/actions-runner/bin/installdependencies.sh
 grep -qxF "$pubkey" ~/.ssh/authorized_keys 2>/dev/null || echo "$pubkey" >> ~/.ssh/authorized_keys
 chmod 600 ~/.ssh/authorized_keys
