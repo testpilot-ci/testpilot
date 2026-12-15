@@ -2939,7 +2939,7 @@ esac
 		t.Errorf("the too slow one gave %v, %q", err, out)
 	}
 	// Every download of the guest's scripts is a fetch, but for the newest
-	// runner's version.
+	// runner's version, and Windows' its download.
 	files, _ := filepath.Glob("images/guest/setup-*.sh")
 	for _, name := range append(files, "images/build-qemu.sh", "images/linux/Dockerfile") {
 		b, _ := os.ReadFile(name)
@@ -2951,6 +2951,9 @@ esac
 		if !strings.Contains(string(b), "fetch.sh") {
 			t.Errorf("%s has no fetch", name)
 		}
+	}
+	if b, _ := os.ReadFile("images/guest/setup-windows.ps1"); strings.Contains(string(b), "Invoke-WebRequest") || !strings.Contains(string(b), "-TimeoutSec 60") {
+		t.Error("setup-windows.ps1 downloads with no limit")
 	}
 }
 
@@ -3347,6 +3350,51 @@ sleep 4`)
 	for i, line := range strings.Split(string(b), "\n") {
 		if len(line) > 80 && !strings.Contains(line, "command curl ") {
 			t.Errorf("line %d of fetch.sh is %d letters long", i+1, len(line))
+		}
+	}
+}
+
+// There is no PowerShell here, so the Windows copy of fetch is read for the
+// lines that do as fetch.sh does. Its exit is read from a process of .NET's,
+// as Start-Process may not have it. What no other try can mend ends it at
+// once, a whole part is asked for anew, and only a checked file goes on from
+// the middle, which the runner's zip is not. Schannel, which Windows' curl
+// has, fails a try when it cannot reach the list of revoked certificates,
+// and is told to go on then.
+func TestGuestWindowsDownload(t *testing.T) {
+	b, _ := os.ReadFile("images/guest/setup-windows.ps1")
+	s := string(b)
+	for _, want := range []string{
+		"function download([string]$File, [string[]]$Urls, [switch]$Checked) {",
+		"New-Object System.Diagnostics.Process",
+		"$p.StartInfo.UseShellExecute = $false",
+		"--ssl-revoke-best-effort",
+		"--stderr `\"$err`\"",
+		"if ($try -ge $Urls.Count -and ($code -in 2, 3, 23, 63)) { break }",
+		`if ($try -ge $Urls.Count -and $code -eq 22 -and "$last" -notmatch 'error: (408|416|429|5\d\d)') { break }`,
+		"if (-not $Checked -or $limit -gt $left) { $limit = [int][Math]::Ceiling([double]$left) }",
+		"if ($now -lt $was) { $was = 0 }",
+		"if ($Urls.Count -gt 1 -and $limit -gt $share) { $limit = $share }",
+		"--stderr `\"$err`\" -fsSL $resume--ssl-revoke-best-effort",
+		"if ([long](Get-Item $File -ErrorAction SilentlyContinue).Length -gt $had) {",
+		"if ($none -ge 2) {",
+		`$span = if ($took -lt 1) { "in under a second" } elseif ($took -eq 1) { "in a second" } else { "in $took seconds" }`,
+		`$resume = if ($Checked) { "-C - " } else { "" }`,
+		"and its last try ended with",
+		"download $zip \"https://github.com/actions/runner/releases/download/",
+	} {
+		if !strings.Contains(s, want) {
+			t.Errorf("setup-windows.ps1 has no %q", want)
+		}
+	}
+	if strings.Contains(s, "Start-Process curl") {
+		t.Error("setup-windows.ps1 still reads curl's exit from Start-Process")
+	}
+	// Windows PowerShell may find no one way to give [Math] a whole number
+	// and a fraction, so each call has numbers of one kind.
+	for _, m := range regexp.MustCompile(`\[Math\]::\w+\(([^()]*(\([^()]*\))?[^()]*)\)`).FindAllStringSubmatch(s, -1) {
+		if strings.Contains(m[1], ",") || !strings.HasPrefix(m[1], "[double]") {
+			t.Errorf("setup-windows.ps1 gives [Math] %s", m[0])
 		}
 	}
 }
