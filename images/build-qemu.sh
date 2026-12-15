@@ -4,14 +4,16 @@
 #
 #   images/build-qemu.sh key image.qcow2 [script]
 #
-# Settings are ARCH (the host's), CPUS (4), MEMORY_MB (4096), DISK_SIZE (40G)
-# and BUILD_PORT (2299).
+# Settings are ARCH (the host's), CPUS (4), MEMORY_MB (4096), DISK_SIZE (40G),
+# BUILD_PORT (2299) and FETCH_MOST (3600), the seconds that Ubuntu's image
+# may take to download.
 set -euo pipefail
 usage="usage: build-qemu.sh key image.qcow2 [script]"
 SSH_KEY=${1:?$usage} image=${2:?$usage} script=${3:-}
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/../backends/lib.sh"
 ends=yes
+. "$here/guest/fetch.sh"
 [ -z "$script" ] || [ -f "$script" ] || { echo "there is no script $script" >&2; exit 1; }
 [ -f "$SSH_KEY" ] || ssh-keygen -q -t ed25519 -N '' -f "$SSH_KEY"
 
@@ -19,10 +21,14 @@ ends=yes
 # are running keep the old one until they stop.
 work=$(mktemp -d "$image.XXXXXX")
 qpid=
-trap 'ended=$?; [ -z "$qpid" ] || kill "$qpid" 2>/dev/null || true; wait || true; rm -rf "$work"; owned' EXIT
+# It waits for its machine alone, as a fetch that was stopped ends by itself.
+trap 'ended=$?; [ -z "$qpid" ] || { kill "$qpid" 2>/dev/null; wait "$qpid"; } || true; rm -rf "$work"; owned' EXIT
 
 qemu_machine
-curl -fL --progress-bar "https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-${ARCH/x64/amd64}.img" -o "$work/disk"
+# It is some 600 MB, so it is given an hour, as a slow line at home may need,
+# all of it to a try, as its sum is not checked and each try starts anew. Its
+# parts are kept in the work folder, as /tmp may be in memory.
+TMPDIR=$work FETCH_MOST=${FETCH_MOST:-3600} fetch "$work/disk" "https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-${ARCH/x64/amd64}.img"
 qemu-img resize -q -f qcow2 "$work/disk" "${DISK_SIZE:-40G}"
 
 # cloud-init reads its settings from a disk labelled cidata.

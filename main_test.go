@@ -2941,7 +2941,7 @@ esac
 	// Every download of the guest's scripts is a fetch, but for the newest
 	// runner's version.
 	files, _ := filepath.Glob("images/guest/setup-*.sh")
-	for _, name := range append(files, "images/linux/Dockerfile") {
+	for _, name := range append(files, "images/build-qemu.sh", "images/linux/Dockerfile") {
 		b, _ := os.ReadFile(name)
 		for _, line := range strings.Split(string(b), "\n") {
 			if strings.Contains(line, "curl -") && !strings.Contains(line, "--connect-timeout 20 -m 60 --retry 3 https://github.com/actions/runner/releases/latest") {
@@ -2994,9 +2994,9 @@ sleep 1.5
 	}
 }
 
-// A script whose trap on EXIT waits for its children, and that is stopped
-// as Ctrl-C stops it in the middle of a fetch, ends once the try has, here
-// 20 seconds, and the watcher with it.
+// A script whose trap on EXIT waits for its children, as build-qemu.sh's
+// did, and that is stopped as Ctrl-C stops it in the middle of a fetch,
+// ends once the try has, here 20 seconds, and the watcher with it.
 func TestGuestFetchStoppedWhereTheScriptWaits(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the guest's scripts need bash")
@@ -3015,6 +3015,10 @@ if kill -0 $! 2>/dev/null; then echo "the script still runs 40 seconds after it 
 	out, _ := cmd.CombinedOutput()
 	if strings.Contains(string(out), "still runs") || !strings.Contains(string(out), "the trap ended") {
 		t.Errorf("stopped where the script waits, it gave %q", out)
+	}
+	// build-qemu.sh's own trap waits for its machine alone.
+	if b, _ := os.ReadFile("images/build-qemu.sh"); !strings.Contains(string(b), `[ -z "$qpid" ] || { kill "$qpid" 2>/dev/null; wait "$qpid"; } || true;`) {
+		t.Error("build-qemu.sh's trap waits for more than its machine")
 	}
 }
 
@@ -3288,7 +3292,9 @@ func TestGuestFetchRealCurl(t *testing.T) {
 	}
 }
 
-// A fetch given an hour still says how it goes once a minute.
+// A fetch given an hour, as build-qemu.sh gives Ubuntu's image, still says
+// how it goes once a minute, and build-qemu.sh has the image's parts in its
+// own work folder, which may be large where /tmp is in memory.
 func TestGuestFetchMinute(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the guest's scripts need bash")
@@ -3300,6 +3306,9 @@ func TestGuestFetchMinute(t *testing.T) {
 	out, _ := cmd.CombinedOutput()
 	if !strings.Contains(string(out), "fetching https://h.example/hang, 0 bytes so far") {
 		t.Errorf("in 64 seconds it said %q", out)
+	}
+	if b, _ := os.ReadFile("images/build-qemu.sh"); !strings.Contains(string(b), `TMPDIR=$work FETCH_MOST=${FETCH_MOST:-3600} fetch "$work/disk" `) {
+		t.Error("build-qemu.sh fetches its image outside its work folder")
 	}
 }
 
