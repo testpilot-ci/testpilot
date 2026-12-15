@@ -30,12 +30,13 @@ for _ in $(seq 100); do
 done
 tar -C "$here" -c guest | guest tar -x -C /Users/admin
 guest /Users/admin/guest/setup-unix.sh "$(cat "$key.pub")" </dev/null
-guest rm -r /Users/admin/guest </dev/null
+# The script runs beside the guest folder's, so that it may use what they do.
 if [ -n "$script" ]; then
-  guest tee /tmp/tools < "$script" >/dev/null
-  guest chmod +x /tmp/tools </dev/null
-  guest /tmp/tools </dev/null
+  guest tee /Users/admin/guest/tools < "$script" >/dev/null
+  guest chmod +x /Users/admin/guest/tools </dev/null
+  guest /Users/admin/guest/tools </dev/null
 fi
+guest rm -r /Users/admin/guest </dev/null
 guest sync </dev/null
 tart stop "$new"
 tart delete "$image" >/dev/null 2>&1 || true

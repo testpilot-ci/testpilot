@@ -48,8 +48,10 @@ echo "Waiting for the guest to boot."
 guest_wait "$qpid"
 guest 'cloud-init status --wait >/dev/null || true; sudo touch /etc/cloud/cloud-init.disabled' </dev/null
 tar -C "$here" -c guest | guest tar -x
-guest "guest/setup-unix.sh '$(cat "$SSH_KEY.pub")' && rm -r guest" </dev/null
-[ -z "$script" ] || guest 'cat > /tmp/tools && chmod +x /tmp/tools && /tmp/tools </dev/null' < "$script"
+guest "guest/setup-unix.sh '$(cat "$SSH_KEY.pub")'" </dev/null
+# The script runs beside the guest folder's, so that it may use what they do.
+[ -z "$script" ] || guest 'cat > guest/tools && chmod +x guest/tools && guest/tools </dev/null' < "$script"
+guest rm -r guest </dev/null
 guest sudo poweroff </dev/null || true
 wait "$qpid"
 qpid=
