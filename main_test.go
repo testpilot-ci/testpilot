@@ -2941,7 +2941,7 @@ esac
 	// Every download of the guest's scripts is a fetch, but for the newest
 	// runner's version.
 	files, _ := filepath.Glob("images/guest/setup-*.sh")
-	for _, name := range files {
+	for _, name := range append(files, "images/linux/Dockerfile") {
 		b, _ := os.ReadFile(name)
 		for _, line := range strings.Split(string(b), "\n") {
 			if strings.Contains(line, "curl -") && !strings.Contains(line, "--connect-timeout 20 -m 60 --retry 3 https://github.com/actions/runner/releases/latest") {

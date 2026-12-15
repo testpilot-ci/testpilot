@@ -16,9 +16,12 @@ RUN apt-get update \
  && echo 'runner ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/runner
 
 WORKDIR /home/runner/actions-runner
-RUN arch=$(dpkg --print-architecture | sed s/amd64/x64/) \
- && version=${RUNNER_VERSION:-$(curl -fsSLo /dev/null -w '%{url_effective}' https://github.com/actions/runner/releases/latest | sed 's/.*v//')} \
- && curl -fsSL "https://github.com/actions/runner/releases/download/v${version}/actions-runner-linux-${arch}-${version}.tar.gz" | tar xz \
+COPY guest/fetch.sh /tmp/
+SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
+RUN . /tmp/fetch.sh \
+ && arch=$(dpkg --print-architecture | sed s/amd64/x64/) \
+ && version=${RUNNER_VERSION:-$(curl -fsSLo /dev/null -w '%{url_effective}' --connect-timeout 20 -m 60 --retry 3 https://github.com/actions/runner/releases/latest | sed 's/.*v//')} \
+ && fetch - "https://github.com/actions/runner/releases/download/v${version}/actions-runner-linux-${arch}-${version}.tar.gz" | tar xz \
  && ./bin/installdependencies.sh \
  && chown -R runner:runner /home/runner
 
