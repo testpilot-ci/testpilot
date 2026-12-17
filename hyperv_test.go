@@ -1,0 +1,213 @@
+package main
+
+import (
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+// fakeHyperV is Hyper-V as far as hyperv.ps1 uses it, in PowerShell. Each
+// machine is a file of its own, so that it outlives the backend that made it.
+// A disk is a file that names its parent.
+const fakeHyperV = `
+function vms { Join-Path $env:HV vm }
+function save($v) { $v | ConvertTo-Json -Compress | Set-Content (Join-Path (vms) $v.Name) }
+function said($s) { Add-Content (Join-Path $env:HV said) $s }
+function Get-VM {
+  [CmdletBinding()] param([Parameter(Position = 0)] $Name)
+  $all = Get-ChildItem (vms) -File | ForEach-Object { Get-Content $_.FullName -Raw | ConvertFrom-Json }
+  if (-not $Name) { return $all }
+  $v = $all | Where-Object Name -eq $Name
+  if (-not $v) { Write-Error "Hyper-V was unable to find a virtual machine with name $Name" }
+  $v
+}
+function New-VHD {
+  [CmdletBinding()] param($Path, $ParentPath, [switch] $Differencing)
+  if (-not (Test-Path $ParentPath)) { throw "there is no disk $ParentPath" }
+  if (Test-Path $Path) { throw "the file $Path exists" }
+  Set-Content $Path "on $ParentPath"
+  said "disk $(Split-Path -Leaf $Path) on $(Split-Path -Leaf $ParentPath)"
+}
+function New-VM {
+  [CmdletBinding()] param($Name, $Generation, $VHDPath, $SwitchName, $MemoryStartupBytes)
+  if (Test-Path (Join-Path (vms) $Name)) { throw "the machine $Name exists" }
+  save ([pscustomobject]@{ Name = $Name; State = 'Off'; Notes = ''; Disk = $VHDPath })
+  said "new $Name with $($MemoryStartupBytes / 1MB) MB"
+}
+function Set-VM {
+  [CmdletBinding()] param($Name, $ProcessorCount, $AutomaticCheckpointsEnabled, $Notes)
+  $v = Get-VM $Name
+  $v.Notes = $Notes
+  save $v
+  said "set $Name to $ProcessorCount cores"
+}
+function Set-VMFirmware { [CmdletBinding()] param($VMName, $EnableSecureBoot) }
+function Start-VM {
+  [CmdletBinding()] param($Name)
+  $v = Get-VM $Name
+  $v.State = if ($env:DIES) { 'Off' } else { 'Running' }
+  save $v
+}
+function Get-VMNetworkAdapter {
+  [CmdletBinding()] param($VMName)
+  if ((Get-VM $VMName).State -eq 'Running') { [pscustomobject]@{ IPAddresses = 'fe80::1', '127.0.0.1' } }
+}
+function Stop-VM {
+  [CmdletBinding()] param([Parameter(Position = 0)] $VM, $Name, [switch] $TurnOff, [switch] $Force)
+  $v = Get-VM $(if ($VM) { $VM.Name } else { $Name })
+  if ($v) { $v.State = 'Off'; save $v }
+}
+function Remove-VM {
+  [CmdletBinding()] param([Parameter(Position = 0)] $VM, $Name, [switch] $Force)
+  $v = Get-VM $(if ($VM) { $VM.Name } else { $Name })
+  if (-not $v) { return }
+  if ($v.State -ne 'Off') { throw "the machine $($v.Name) is running" }
+  Remove-Item (Join-Path (vms) $v.Name)
+  said "removed $($v.Name)"
+}
+`
+
+// fakeGuest is ssh to a guest. A probe that ssh is not told to keep from
+// standard input reads it, as ssh would. The runner prints the configuration
+// it got and how its job went, and any other command runs here.
+const fakeGuest = `#!/usr/bin/env bash
+while [ $# -gt 0 ]; do case $1 in -n) n=yes ;; -t) t=yes ;; *@*) shift; break ;; esac; shift; done
+case "$*" in
+  'exit 0') [ -n "$n" ] || cat > /dev/null ;;
+  sync) ;;
+  '') [ -n "$t" ] && echo "a shell" ;;
+  start-runner) read -r key; echo "the runner got $key"; echo "Job test completed with result: ${RESULT:-Succeeded}" ;;
+  *) exec bash -c "$*" ;;
+esac
+`
+
+type hyperv struct {
+	t                    *testing.T
+	dir, ps, image, kept string
+}
+
+func newHyperV(t *testing.T) *hyperv {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake guest needs bash")
+	}
+	ps, err := exec.LookPath("pwsh")
+	if err != nil {
+		t.Skip("there is no PowerShell")
+	}
+	dir := t.TempDir()
+	for _, d := range []string{"vm", "temp", "bin", "home"} {
+		os.Mkdir(filepath.Join(dir, d), 0o700)
+	}
+	backend, _ := filepath.Abs("backends/hyperv.ps1")
+	os.WriteFile(filepath.Join(dir, "fake.ps1"), []byte(fakeHyperV+"\n& '"+backend+"' @args\nexit $LASTEXITCODE\n"), 0o600)
+	os.WriteFile(filepath.Join(dir, "bin", "ssh"), []byte(fakeGuest), 0o755)
+	h := &hyperv{t: t, dir: dir, ps: ps, image: filepath.Join(dir, "image.vhdx"), kept: filepath.Join(dir, "logs", "kept", "linux")}
+	os.WriteFile(h.image, []byte("an image"), 0o600)
+	return h
+}
+
+// run runs hyperv.ps1, and returns what it printed and its exit status.
+func (h *hyperv) run(env []string, stdin string, args ...string) (string, int) {
+	cmd := exec.Command(h.ps, append([]string{"-NoProfile", "-NonInteractive", "-File", filepath.Join(h.dir, "fake.ps1")}, args...)...)
+	cmd.Dir = h.dir
+	cmd.Env = append(append(os.Environ(), "PATH="+filepath.Join(h.dir, "bin")+string(os.PathListSeparator)+os.Getenv("PATH"),
+		"HV="+h.dir, "TEMP="+filepath.Join(h.dir, "temp"), "HOME="+filepath.Join(h.dir, "home"), "IMAGE="+h.image,
+		"SSH_KEY=key", "POOL=linux", "TESTPILOT_SLOT=0", "TESTPILOT_KEY=k", "CPUS=2", "MEMORY_MB=1024"), env...)
+	cmd.Stdin = strings.NewReader(stdin)
+	out, _ := cmd.CombinedOutput()
+	return string(out), cmd.ProcessState.ExitCode()
+}
+
+// machine leaves a machine as if a backend had made it.
+func (h *hyperv) machine(name, notes string) {
+	b, _ := json.Marshal(map[string]string{"Name": name, "State": "Running", "Notes": notes})
+	os.WriteFile(filepath.Join(h.dir, "vm", name), b, 0o600)
+	os.WriteFile(filepath.Join(h.dir, "temp", name+".vhdx"), nil, 0o600)
+}
+
+// there lists the machines and disks there are.
+func (h *hyperv) there() string {
+	var found []string
+	for _, d := range []string{"vm", "temp"} {
+		names, _ := os.ReadDir(filepath.Join(h.dir, d))
+		for _, n := range names {
+			found = append(found, n.Name())
+		}
+	}
+	slices.Sort(found)
+	return strings.Join(found, " ")
+}
+
+// said returns what Hyper-V was asked to do, and forgets it.
+func (h *hyperv) said() string {
+	path := filepath.Join(h.dir, "said")
+	b, _ := os.ReadFile(path)
+	os.Remove(path)
+	return strings.TrimSpace(string(b))
+}
+
+// sorted sorts words.
+func sorted(s string) string {
+	words := strings.Fields(s)
+	slices.Sort(words)
+	return strings.Join(words, " ")
+}
+
+// hypervMarks returns the mark of a process that runs, of one that is gone,
+// and of one that runs but began at another time, as a number that was used
+// again would.
+func hypervMarks(t *testing.T, ps string) (live, dead, again string) {
+	sleep := exec.Command("sleep", "30")
+	if err := sleep.Start(); err != nil {
+		t.Fatal(err)
+	}
+	pid := strconv.Itoa(os.Getpid())
+	out, err := exec.Command(ps, "-NoProfile", "-Command", "(Get-Process -Id "+pid+").StartTime.ToUniversalTime().Ticks; (Get-Process -Id "+strconv.Itoa(sleep.Process.Pid)+").StartTime.ToUniversalTime().Ticks").Output()
+	sleep.Process.Kill()
+	sleep.Wait()
+	ticks := strings.Fields(string(out))
+	if err != nil || len(ticks) != 2 {
+		t.Fatalf("no marks, %q, %v", out, err)
+	}
+	return "testpilot " + pid + " " + ticks[0], "testpilot " + strconv.Itoa(sleep.Process.Pid) + " " + ticks[1], "testpilot " + pid + " 1"
+}
+
+// When a pool starts, hyperv.ps1 removes the machines of any slot of the
+// pool whose backend is gone, and says so. It removes no other, and none
+// at all when the pool is not starting, but for the slot's own, as before.
+func TestHypervSweep(t *testing.T) {
+	h := newHyperV(t)
+	live, dead, again := hypervMarks(t, h.ps)
+	h.machine("srv-a.linux-0-left00", "")       // the slot's own, which goes in any case
+	h.machine("srv-a.linux-7-left07", dead)     // from when SIZE was larger
+	h.machine("srv-a.linux-6-again6", again)    // its process's number was used again
+	h.machine("srv-a.linux-1-alive1", live)     // a slot that runs
+	h.machine("srv-a.linux-5-nomark", "")       // made before machines were marked
+	h.machine("srv-a.linux-vm-0-other", dead)   // another pool's
+	h.machine("srv-a.linux-0-0-other", dead)    // another pool's
+	h.machine("try-srv-a.linux-2-atry00", dead) // testpilot try's
+	h.machine("a-persons-own", dead)
+	stay := "a-persons-own a-persons-own.vhdx srv-a.linux-0-0-other srv-a.linux-0-0-other.vhdx srv-a.linux-1-alive1 srv-a.linux-1-alive1.vhdx " +
+		"srv-a.linux-5-nomark srv-a.linux-5-nomark.vhdx srv-a.linux-vm-0-other srv-a.linux-vm-0-other.vhdx try-srv-a.linux-2-atry00 try-srv-a.linux-2-atry00.vhdx"
+
+	out, code := h.run([]string{"TESTPILOT_NAME=srv-a.linux-0-new000", "GUEST_CMD=start-runner"}, "")
+	if code != 0 || strings.Contains(out, "removed") || h.there() != sorted(stay+" srv-a.linux-6-again6 srv-a.linux-6-again6.vhdx srv-a.linux-7-left07 srv-a.linux-7-left07.vhdx") {
+		t.Errorf("a pool that was not starting gave %d, %s\nand left %s", code, out, h.there())
+	}
+	out, code = h.run([]string{"TESTPILOT_NAME=srv-a.linux-0-new001", "TESTPILOT_SWEEP=yes"}, "")
+	if code != 0 || strings.Count(out, "removed") != 2 || !strings.Contains(out, "removed the machine srv-a.linux-7-left07, which an earlier run of this pool left behind") || !strings.Contains(out, "srv-a.linux-6-again6") {
+		t.Errorf("the pool gave %d and said %s", code, out)
+	}
+	if got := h.there(); got != stay {
+		t.Errorf("after the pool started there are\n%s, want\n%s", got, stay)
+	}
+	if out, _ := h.run([]string{"TESTPILOT_NAME=srv-a.linux-0-new002", "TESTPILOT_SWEEP=yes"}, ""); strings.Contains(out, "removed") {
+		t.Errorf("with nothing left the pool said %s", out)
+	}
+}

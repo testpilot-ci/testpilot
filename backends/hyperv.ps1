@@ -25,10 +25,37 @@ Get-VM | Where-Object { $_.Name -match $slot } | ForEach-Object {
   Remove-Item (Join-Path $env:TEMP "$($_.Name).vhdx") -ErrorAction SilentlyContinue
 }
 
+# A slot past a smaller SIZE never starts again, so its machine would stay.
+# Each machine's notes hold the mark of the backend that made it, its process
+# and when that began. When Testpilot sets TESTPILOT_SWEEP, which it does for
+# the first machine after a pool starts, the machines of any slot of this pool
+# whose backend is gone are removed. One with no mark is left alone.
+function mark { "testpilot $PID $((Get-Process -Id $PID).StartTime.ToUniversalTime().Ticks)" }
+function left($mark) {
+  if ($mark -notmatch '^testpilot (\d+) (\d+)$') { return $false }
+  $id, $began = [int]$Matches[1], [int64]$Matches[2]
+  $p = Get-Process -Id $id -ErrorAction SilentlyContinue
+  if (-not $p) { return $true }
+  # A process of another user may not show when it began. Some systems give
+  # the time a little differently each time it is read, and no other process
+  # can have the number within a second.
+  try { $t = $p.StartTime.ToUniversalTime().Ticks } catch { return $false }
+  [Math]::Abs($t - $began) -ge 10000000
+}
+function sweep($pattern, $who) {
+  Get-VM | Where-Object { $_.Name -match $pattern -and (left $_.Notes) } | ForEach-Object {
+    Stop-VM $_ -TurnOff -Force; Remove-VM $_ -Force
+    Remove-Item (Join-Path $env:TEMP "$($_.Name).vhdx") -ErrorAction SilentlyContinue
+    [Console]::Out.WriteLine("removed the machine $($_.Name), which $who left behind")
+  }
+}
+$pool = [regex]::Escape(($name -replace '-\d+-[^-]+$', ''))
+if ($env:TESTPILOT_SWEEP) { sweep "^$pool-\d+-[^-]+$" 'an earlier run of this pool' }
+
 try {
   New-VHD -Path $vhd -ParentPath $image -Differencing | Out-Null
   New-VM -Name $name -Generation 2 -VHDPath $vhd -SwitchName (setting SWITCH 'Default Switch') -MemoryStartupBytes ([int64](setting MEMORY_MB 8192) * 1MB) | Out-Null
-  Set-VM -Name $name -ProcessorCount (setting CPUS 4) -AutomaticCheckpointsEnabled $false
+  Set-VM -Name $name -ProcessorCount (setting CPUS 4) -AutomaticCheckpointsEnabled $false -Notes (mark)
   if ((setting SECURE_BOOT on) -eq 'off') { Set-VMFirmware -VMName $name -EnableSecureBoot Off }
   Start-VM -Name $name
 
