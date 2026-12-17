@@ -393,3 +393,43 @@ func TestSplitDealsAsEver(t *testing.T) {
 		}
 	}
 }
+
+// What each shell of Windows gives a job, as a person would write the line
+// there.
+func TestSplitInWindowsShells(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("these are shells of Windows")
+	}
+	dir := t.TempDir()
+	if out, err := exec.Command("go", "build", "-o", filepath.Join(dir, "testpilot.exe"), ".").CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "names.txt"), []byte("a.go\r\nbé.go\r\nc d.go\r\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "say.go"), []byte("package main\nimport (\"fmt\"; \"os\")\nfunc main() { fmt.Printf(\"%q\\n\", os.Args[1:]); if os.Args[1] == \"fail\" { os.Exit(3) } }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	build := exec.Command("go", "build", "-o", "say.exe", "say.go")
+	build.Dir = dir
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	for name, c := range map[string][]string{
+		"cmd, at the end":                {"cmd", "/c", "type names.txt | testpilot split 1/1 say run"},
+		"cmd, in the middle":             {"cmd", "/c", "type names.txt | testpilot split 1/1 say run {} end"},
+		"cmd, that fails":                {"cmd", "/c", "type names.txt | testpilot split 1/1 say fail"},
+		"pwsh, at the end":               {"pwsh", "-NoProfile", "-Command", "Get-Content names.txt | testpilot split 1/1 say run; exit $LASTEXITCODE"},
+		"pwsh, bare":                     {"pwsh", "-NoProfile", "-Command", "Get-Content names.txt | testpilot split 1/1 say run {} end; exit $LASTEXITCODE"},
+		"pwsh, quoted":                   {"pwsh", "-NoProfile", "-Command", "Get-Content names.txt | testpilot split 1/1 say run '{}' end; exit $LASTEXITCODE"},
+		"pwsh, that fails":               {"pwsh", "-NoProfile", "-Command", "Get-Content names.txt | testpilot split 1/1 say fail; exit $LASTEXITCODE"},
+		"Windows PowerShell, at the end": {"powershell", "-NoProfile", "-Command", "Get-Content -Encoding UTF8 names.txt | testpilot split 1/1 say run; exit $LASTEXITCODE"},
+		"Windows PowerShell, bare":       {"powershell", "-NoProfile", "-Command", "Get-Content -Encoding UTF8 names.txt | testpilot split 1/1 say run {} end; exit $LASTEXITCODE"},
+		"Windows PowerShell, quoted":     {"powershell", "-NoProfile", "-Command", "Get-Content -Encoding UTF8 names.txt | testpilot split 1/1 say run '{}' end; exit $LASTEXITCODE"},
+	} {
+		cmd := exec.Command(c[0], c[1:]...)
+		cmd.Dir, cmd.Env = dir, append(os.Environ(), "PATH="+dir+";"+os.Getenv("PATH"))
+		out, err := cmd.CombinedOutput()
+		t.Errorf("LOOK %s: %v, %q", name, err, out)
+	}
+}
