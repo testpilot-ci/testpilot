@@ -88,6 +88,12 @@ func dispatch(cmd string, args []string) (known bool, err error) {
 		err = tryCommand(args)
 	case "split":
 		err = splitCommand(args, os.Stdin, os.Stdout, os.Stderr)
+		// PowerShell passes on no status of a program that ended while it was
+		// still being sent names, so a step would pass where nothing ran. What
+		// is left is read first, unless a person would have to type it.
+		if fi, e := os.Stdin.Stat(); err != nil && e == nil && fi.Mode()&os.ModeCharDevice == 0 {
+			io.Copy(io.Discard, os.Stdin)
+		}
 	case "drain":
 		err = drainPool(args)
 	case "remove":

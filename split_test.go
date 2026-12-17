@@ -427,7 +427,10 @@ func TestSplitInWindowsShells(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// The names are more than a pipe holds, so that PowerShell is still sending
+	// them when a line that is wrong is refused.
 	write("names.txt", "b.go\r\na.go\r\nc d.go\r\n")
+	write("many.txt", strings.Repeat("a test with a long name\r\n", 20000))
 	write("say.go", "package main\nimport (\"fmt\"; \"os\")\nfunc main() { fmt.Printf(\"%q\\n\", os.Args[1:]); if os.Args[1] == \"fail\" { os.Exit(3) } }\n")
 	for exe, from := range map[string]string{"testpilot.exe": ".", "say.exe": filepath.Join(dir, "say.go")} {
 		if out, err := exec.Command("go", "build", "-o", filepath.Join(dir, exe), from).CombinedOutput(); err != nil {
@@ -458,13 +461,22 @@ func TestSplitInWindowsShells(t *testing.T) {
 			cmd.Dir, cmd.Env = dir, append(os.Environ(), "PATH="+dir+";"+os.Getenv("PATH"))
 			out, err := cmd.CombinedOutput()
 			stop()
-			exit := cmd.ProcessState.ExitCode()
-			if c.exit == 125 && strings.Contains(string(out), "pipe") {
-				exit = 125 // PowerShell then says itself that the pipe closed
-			}
-			if exit != c.exit || !strings.Contains(string(out), c.says) {
+			if exit := cmd.ProcessState.ExitCode(); exit != c.exit || !strings.Contains(string(out), c.says) {
 				t.Errorf("%s with %s ended with %d, %v, and said %q", shell, c.command, exit, err, out)
 			}
+		}
+	}
+	for _, shell := range []string{"pwsh", "powershell"} {
+		if _, err := exec.LookPath(shell); err != nil {
+			continue
+		}
+		ctx, stop := context.WithTimeout(t.Context(), time.Minute)
+		cmd := exec.CommandContext(ctx, shell, "-NoProfile", "-Command", "Get-Content many.txt | testpilot split 5/4 say run; exit $LASTEXITCODE")
+		cmd.Dir, cmd.Env = dir, append(os.Environ(), "PATH="+dir+";"+os.Getenv("PATH"))
+		out, err := cmd.CombinedOutput()
+		stop()
+		if cmd.ProcessState.ExitCode() != 125 || !strings.Contains(string(out), "is no part") {
+			t.Errorf("%s, refused while it sent names, ended with %v and said %.400q", shell, err, out)
 		}
 	}
 }
