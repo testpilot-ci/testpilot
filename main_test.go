@@ -3432,8 +3432,13 @@ sleep 4`)
 // and is told to go on then.
 func TestGuestWindowsDownload(t *testing.T) {
 	t.Parallel()
-	b, _ := os.ReadFile("images/guest/setup-windows.ps1")
-	s := string(b)
+	// It is in fetch.ps1, which setup-windows.ps1 and the others use.
+	b, _ := os.ReadFile("images/guest/fetch.ps1")
+	setup, _ := os.ReadFile("images/guest/setup-windows.ps1")
+	s := string(b) + string(setup)
+	if !strings.Contains(string(setup), `. "$PSScriptRoot\fetch.ps1"`) {
+		t.Error("setup-windows.ps1 does not use fetch.ps1")
+	}
 	for _, want := range []string{
 		"function download([string]$File, [string[]]$Urls, [switch]$Checked) {",
 		"New-Object System.Diagnostics.Process",
@@ -3454,17 +3459,17 @@ func TestGuestWindowsDownload(t *testing.T) {
 		"download $zip \"https://github.com/actions/runner/releases/download/",
 	} {
 		if !strings.Contains(s, want) {
-			t.Errorf("setup-windows.ps1 has no %q", want)
+			t.Errorf("fetch.ps1 and setup-windows.ps1 have no %q", want)
 		}
 	}
 	if strings.Contains(s, "Start-Process curl") {
-		t.Error("setup-windows.ps1 still reads curl's exit from Start-Process")
+		t.Error("fetch.ps1 still reads curl's exit from Start-Process")
 	}
 	// Windows PowerShell may find no one way to give [Math] a whole number
 	// and a fraction, so each call has numbers of one kind.
 	for _, m := range regexp.MustCompile(`\[Math\]::\w+\(([^()]*(\([^()]*\))?[^()]*)\)`).FindAllStringSubmatch(s, -1) {
 		if strings.Contains(m[1], ",") || !strings.HasPrefix(m[1], "[double]") {
-			t.Errorf("setup-windows.ps1 gives [Math] %s", m[0])
+			t.Errorf("fetch.ps1 gives [Math] %s", m[0])
 		}
 	}
 }
