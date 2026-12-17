@@ -40,6 +40,41 @@ Connect GitHub with your organization's name, and start the pool.
 
 On ARM, write arm64 for amd64 in the download and for x64 in the pool.
 
+Rootless Podman
+
+A Linux pool can use Podman 5 in place of Docker, so that the testpilot
+user needs no docker group. The host needs systemd and cgroup v2. Follow
+the steps for Linux, but install podman passt uidmap catatonit for
+docker.io, and leave out docker in usermod and the docker commands. Then
+give the testpilot user its own systemd, and the pool what it needs.
+
+    id=$(id -u testpilot)
+    sudo usermod --add-subuids 1000000-1065535 --add-subgids 1000000-1065535 testpilot
+    sudo mkdir -p /etc/systemd/system/user@$id.service.d /etc/systemd/system/testpilot@podman.service.d
+    sudo cp deploy/delegate.conf /etc/systemd/system/user@$id.service.d/
+    sudo cp deploy/podman.conf /etc/systemd/system/testpilot@podman.service.d/
+    sudo systemctl daemon-reload
+    sudo loginctl enable-linger testpilot
+
+Build the image as the testpilot user, and add the pool.
+
+    sudo cp -r images /var/lib/testpilot/
+    sudo chown -R testpilot /var/lib/testpilot/images
+    sudo -u testpilot sh -c 'cd && XDG_RUNTIME_DIR=/run/user/$(id -u) podman build --format docker -t testpilot/runner-linux -f images/linux/Dockerfile images'
+    sudo cp deploy/pools/podman.env /etc/testpilot/pools/
+
+Connect GitHub as for Linux, and start testpilot@podman. A pool with
+another name needs podman.conf in a folder named for it.
+
+The firewall loads as the pool starts, as with Docker. Each job gets a
+network of its own, which reaches the internet and nothing else, not
+this host, the local network or other jobs. A job does not start if
+the firewall or a limit could not hold, and the log says what to do.
+If you keep jobs off the network another way, set FIREWALL=own.
+
+Jobs cannot run containers of their own, so a workflow's container and
+services do not work.
+
 Mac
 
 On a Mac with Apple silicon and Homebrew, download Testpilot.

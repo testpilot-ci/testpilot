@@ -21,4 +21,4 @@ request with code to run. Take the two steps in Public repositories in
 testpilot help setup, and read the code before you approve a run.
 
 Anyone in the docker group controls the whole host. Rootless Docker
-avoids that.
+avoids that, and so does Rootless Podman in testpilot help setup.

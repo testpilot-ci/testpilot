@@ -2,6 +2,7 @@ A backend is the script that makes a machine for each job and deletes it
 afterwards. Each pool names one in BACKEND.
 
     docker.sh    Linux containers on Linux, ready in seconds
+    podman.sh    the same with rootless Podman, in place of Docker
     qemu.sh      Linux and Windows machines, on Linux or a Mac
     hyperv.ps1   Linux and Windows machines, on Windows
     tart.sh      macOS and Linux machines, on a Mac
@@ -24,9 +25,9 @@ This pool can use 16 GB. Testpilot will not start a pool that could
 run the host out of memory, and keeps a tenth for the host. Give all
 pools the same LOG_DIR, as that is how they find each other.
 
-Docker limits a container's memory and processes but not its disk, so a
-job can fill the host's Docker storage. A virtual machine's disk stops
-at the size of its image.
+Docker and Podman limit a container's memory and processes but not its
+disk, so a job can fill the host's container storage. A virtual
+machine's disk stops at the size of its image.
 
 Two more settings keep pools out of each other's way.
 
