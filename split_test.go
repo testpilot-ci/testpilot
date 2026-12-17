@@ -396,45 +396,71 @@ func TestSplitDealsAsEver(t *testing.T) {
 	}
 }
 
-// What each shell of Windows gives a job, as a person would write the line
-// there.
+// What PowerShell sends is read as a person meant it, or not at all. It marks
+// the first name with a sign that nobody sees, and takes a bare {} for a block
+// of its own, after which it sends XML. As seen on Windows Server 2025.
+func TestSplitReadsPowerShell(t *testing.T) {
+	out, _, err := splits(t, "\ufeffb.go\r\na.go\r\n", "1/1")
+	if out != "a.go\nb.go\n" || err != nil {
+		t.Errorf("with a mark before the first name it printed %q, %v", out, err)
+	}
+	for _, sent := range []string{
+		"<?xml version=\"1.0\" encoding=\"utf-8\"?><Objs Version=\"1.1.0.1\" xmlns=\"http://schemas.microsoft.com/powershell/2004/04\"><Obj RefId=\"0\"><S>a.go</S>\r\n</Obj></Objs>\r\n",
+		"#< CLIXML\r\n<Objs Version=\"1.1.0.1\">\r\n",
+	} {
+		if out, _, err := splits(t, sent, "1/1"); out != "" || err == nil || !strings.Contains(err.Error(), "'{}' with its quotes") || status("split", err) != 125 {
+			t.Errorf("with PowerShell's XML it printed %q, %v", out, err)
+		}
+	}
+}
+
+// The line of the help does on Windows what it says, in cmd, in PowerShell and
+// in the older Windows PowerShell, where {} has quotes in the last two. A
+// command that fails fails the step, and a bare {} runs nothing.
 func TestSplitInWindowsShells(t *testing.T) {
 	if runtime.GOOS != "windows" {
 		t.Skip("these are shells of Windows")
 	}
 	dir := t.TempDir()
-	if out, err := exec.Command("go", "build", "-o", filepath.Join(dir, "testpilot.exe"), ".").CombinedOutput(); err != nil {
-		t.Fatalf("%v: %s", err, out)
+	write := func(name, text string) {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if err := os.WriteFile(filepath.Join(dir, "names.txt"), []byte("a.go\r\nbé.go\r\nc d.go\r\n"), 0o644); err != nil {
-		t.Fatal(err)
+	write("names.txt", "b.go\r\na.go\r\nc d.go\r\n")
+	write("say.go", "package main\nimport (\"fmt\"; \"os\")\nfunc main() { fmt.Printf(\"%q\\n\", os.Args[1:]); if os.Args[1] == \"fail\" { os.Exit(3) } }\n")
+	for exe, from := range map[string]string{"testpilot.exe": ".", "say.exe": filepath.Join(dir, "say.go")} {
+		if out, err := exec.Command("go", "build", "-o", filepath.Join(dir, exe), from).CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
 	}
-	if err := os.WriteFile(filepath.Join(dir, "say.go"), []byte("package main\nimport (\"fmt\"; \"os\")\nfunc main() { fmt.Printf(\"%q\\n\", os.Args[1:]); if os.Args[1] == \"fail\" { os.Exit(3) } }\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	build := exec.Command("go", "build", "-o", "say.exe", "say.go")
-	build.Dir = dir
-	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("%v: %s", err, out)
-	}
-	for name, c := range map[string][]string{
-		"cmd, at the end":                {"cmd", "/c", "type names.txt | testpilot split 1/1 say run"},
-		"cmd, in the middle":             {"cmd", "/c", "type names.txt | testpilot split 1/1 say run {} end"},
-		"cmd, that fails":                {"cmd", "/c", "type names.txt | testpilot split 1/1 say fail"},
-		"pwsh, at the end":               {"pwsh", "-NoProfile", "-Command", "Get-Content names.txt | testpilot split 1/1 say run; exit $LASTEXITCODE"},
-		"pwsh, bare":                     {"pwsh", "-NoProfile", "-Command", "Get-Content names.txt | testpilot split 1/1 say run {} end; exit $LASTEXITCODE"},
-		"pwsh, quoted":                   {"pwsh", "-NoProfile", "-Command", "Get-Content names.txt | testpilot split 1/1 say run '{}' end; exit $LASTEXITCODE"},
-		"pwsh, that fails":               {"pwsh", "-NoProfile", "-Command", "Get-Content names.txt | testpilot split 1/1 say fail; exit $LASTEXITCODE"},
-		"Windows PowerShell, at the end": {"powershell", "-NoProfile", "-Command", "Get-Content -Encoding UTF8 names.txt | testpilot split 1/1 say run; exit $LASTEXITCODE"},
-		"Windows PowerShell, bare":       {"powershell", "-NoProfile", "-Command", "Get-Content -Encoding UTF8 names.txt | testpilot split 1/1 say run {} end; exit $LASTEXITCODE"},
-		"Windows PowerShell, quoted":     {"powershell", "-NoProfile", "-Command", "Get-Content -Encoding UTF8 names.txt | testpilot split 1/1 say run '{}' end; exit $LASTEXITCODE"},
+	const all = `"a.go" "b.go" "c d.go"`
+	for _, c := range []struct {
+		command, says string
+		exit          int
+	}{
+		{"say run", `["run" ` + all + `]`, 0},
+		{"say run '{}' end", `["run" ` + all + ` "end"]`, 0},
+		{"say fail", `["fail" ` + all + `]`, 3},
+		{"say run {} end", "write '{}' with its quotes", 125},
 	} {
-		ctx, stop := context.WithTimeout(t.Context(), 15*time.Second)
-		defer stop()
-		cmd := exec.CommandContext(ctx, c[0], c[1:]...)
-		cmd.WaitDelay = 5 * time.Second
-		cmd.Dir, cmd.Env = dir, append(os.Environ(), "PATH="+dir+";"+os.Getenv("PATH"))
-		out, err := cmd.CombinedOutput()
-		fmt.Printf("LOOK %s: %v, %q\n", name, err, out)
+		for shell, line := range map[string][]string{
+			"cmd":        {"/c", "type names.txt | testpilot split 1/1 " + strings.ReplaceAll(c.command, "'", "")},
+			"pwsh":       {"-NoProfile", "-Command", "Get-Content names.txt | testpilot split 1/1 " + c.command + "; exit $LASTEXITCODE"},
+			"powershell": {"-NoProfile", "-Command", "Get-Content names.txt | testpilot split 1/1 " + c.command + "; exit $LASTEXITCODE"},
+		} {
+			if _, err := exec.LookPath(shell); err != nil || shell == "cmd" && c.exit == 125 {
+				continue // cmd has no blocks
+			}
+			ctx, stop := context.WithTimeout(t.Context(), time.Minute)
+			cmd := exec.CommandContext(ctx, shell, line...)
+			cmd.WaitDelay = 5 * time.Second
+			cmd.Dir, cmd.Env = dir, append(os.Environ(), "PATH="+dir+";"+os.Getenv("PATH"))
+			out, err := cmd.CombinedOutput()
+			stop()
+			if exit := cmd.ProcessState.ExitCode(); exit != c.exit || !strings.Contains(string(out), c.says) {
+				t.Errorf("%s with %s ended with %d, %v, and said %q", shell, c.command, exit, err, out)
+			}
+		}
 	}
 }

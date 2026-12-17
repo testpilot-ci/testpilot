@@ -185,7 +185,15 @@ func testNames(in io.Reader) ([]string, error) {
 	lines := bufio.NewScanner(in)
 	lines.Buffer(nil, 1<<20)
 	for lines.Scan() {
-		if name := strings.TrimSpace(lines.Text()); name != "" {
+		// Windows PowerShell puts a mark of its encoding before the first name,
+		// which nobody sees and no test is called.
+		name := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(lines.Text()), "\ufeff"))
+		// PowerShell takes a bare {} for a block of its own, and then sends what
+		// it has as XML for another PowerShell.
+		if len(names) == 0 && (strings.HasPrefix(name, "#< CLIXML") || strings.HasPrefix(name, "<?xml ") && strings.Contains(name, "<Objs ")) {
+			return nil, errors.New("PowerShell took {} for a block of its own and sent no names, so write '{}' with its quotes")
+		}
+		if name != "" {
 			names = append(names, name)
 		}
 	}
