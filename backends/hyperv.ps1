@@ -92,8 +92,11 @@ function fence($vm) {
   }
   Add-VMNetworkAdapterExtendedAcl -VMName $vm -Action Allow -Direction Outbound -RemotePort 67 -Protocol UDP -Weight ($w--)
   Add-VMNetworkAdapterExtendedAcl -VMName $vm -Action Allow -Direction Inbound -LocalPort 68 -Protocol UDP -Weight ($w--)
+  # A rule that lets the answers back in is for TCP or UDP alone.
   foreach ($a in (setting ALLOW_LOCAL '') -split '[,\s]+' | Where-Object { $_ }) {
-    Add-VMNetworkAdapterExtendedAcl -VMName $vm -Action Allow -Direction Outbound -RemoteIPAddress $a -Weight ($w--) -Stateful $true -IdleSessionTimeout 3600
+    foreach ($protocol in 'TCP', 'UDP') {
+      Add-VMNetworkAdapterExtendedAcl -VMName $vm -Action Allow -Direction Outbound -RemoteIPAddress $a -Protocol $protocol -Weight ($w--) -Stateful $true -IdleSessionTimeout 3600
+    }
   }
   foreach ($a in $private + $hostIPs) {
     foreach ($direction in 'Inbound', 'Outbound') {

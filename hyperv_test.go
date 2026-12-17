@@ -413,8 +413,10 @@ func TestHypervFence(t *testing.T) {
 		"Allow Outbound any UDP  53 stateful",
 		"Allow Outbound any UDP  67",
 		"Allow Inbound any UDP 68",
-		"Allow Outbound 192.168.1.5    stateful",
-		"Allow Outbound 10.9.0.0/16    stateful",
+		"Allow Outbound 192.168.1.5 TCP   stateful",
+		"Allow Outbound 192.168.1.5 UDP   stateful",
+		"Allow Outbound 10.9.0.0/16 TCP   stateful",
+		"Allow Outbound 10.9.0.0/16 UDP   stateful",
 	}
 	for _, a := range []string{"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "169.254.0.0/16", "fc00::/7", "fe80::/10", "192.168.77.1", "fe80::1", "203.0.113.7"} {
 		want = append(want, "Deny Inbound "+a, "Deny Outbound "+a)
