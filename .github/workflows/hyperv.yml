@@ -145,7 +145,7 @@ jobs:
         env:
           TESTPILOT_NAME: ci-1-debug0
         run: |
-          (for i in 1 2 3 4; do sleep 45; echo "== $i"; powershell.exe -NoProfile -Command 'Get-VM | ft Name,State,@{n="ip";e={$_.NetworkAdapters.IPAddresses -join " "}},@{n="mac";e={$_.NetworkAdapters.MacAddress}} -HideTableHeaders | Out-String -Width 200; Get-NetNeighbor -IPAddress 192.168.77.10 | ft IPAddress,LinkLayerAddress,State -HideTableHeaders | Out-String'; ping -n 1 192.168.77.10; /c/Windows/System32/OpenSSH/ssh.exe -v -F NUL -i 'C:\hv\key' -o IdentitiesOnly=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=NUL -o ConnectTimeout=5 -o BatchMode=yes runner@192.168.77.10 exit 0 </dev/null 2>&1 | tail -15; echo "probe $?"; done) &
+          (sleep 60; echo '== from a terminal-less shell'; powershell.exe -NoProfile -File .github/debug/probe.ps1 </dev/null; echo '== with input'; echo hi | powershell.exe -NoProfile -File .github/debug/probe.ps1) &
           rc=0
           echo 'sent in' | timeout 240 powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command 'Set-PSDebug -Trace 1; & .\backends\hyperv.ps1 try "cat; echo \"a  b\"; exit 3"; exit $LASTEXITCODE' 2>&1 | tail -60 || rc=$?
           echo "rc $rc"
