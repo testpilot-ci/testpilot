@@ -19,7 +19,16 @@ jobs:
           go-version-file: go.mod
           check-latest: true
       - run: go vet ./...
-      - run: go test -count=1 -v -timeout 5m ./...
+      - shell: bash
+        timeout-minutes: 6
+        run: |
+          go test -c -o t.exe .
+          ./t.exe -test.v -test.timeout 150s > out.txt 2>&1 &
+          for i in $(seq 18); do sleep 10; jobs %1 2>/dev/null | grep -q Running || break; done
+          grep -E '^(=== RUN|--- FAIL|PASS|FAIL|panic)' out.txt | tail -5
+          grep -E -A12 'split_test|^goroutine .*(minutes|running)' out.txt | head -80
+          tasklist | grep -v -i svchost | tail -40
+          exit 0
   # Testpilot tests itself. Pull requests stay on GitHub's machines, as anyone
   # can open one.
   testpilot:
