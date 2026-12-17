@@ -221,3 +221,42 @@ func TestHypervDiesBooting(t *testing.T) {
 		t.Errorf("it gave %d and said %s\nand left %q", code, out, h.there())
 	}
 }
+
+// testpilot try runs a line in a new machine, with the backend's standard
+// input, and exits as the line does. A failure before the line runs exits
+// with 125. The machine has a name no pool takes for its own, and a try
+// removes those that earlier ones left when they were killed.
+func TestHypervTry(t *testing.T) {
+	h := newHyperV(t)
+	_, dead, _ := hypervMarks(t, h.ps)
+	live, _, _ := hypervMarks(t, h.ps)
+	h.machine("try-srv-a.linux-4-left00", dead)
+	h.machine("try-srv-a.linux-4-alive0", live)
+	h.machine("srv-a.linux-4-slot04", dead) // a slot's, which only its pool removes
+	before := h.there()
+	name := "TESTPILOT_NAME=srv-a.linux-4-try000"
+	out, code := h.run([]string{name}, "what was sent\n", "try", `cd && read -r line && echo "$line and \"a  quote\"" && exit 7`)
+	if code != 7 || !strings.Contains(out, `what was sent and "a  quote"`) {
+		t.Errorf("try gave %d and %s", code, out)
+	}
+	if !strings.Contains(out, "removed the machine try-srv-a.linux-4-left00, which an earlier testpilot try left behind") || strings.Count(out, "removed the machine") != 1 {
+		t.Errorf("try said %s", out)
+	}
+	if got, want := h.there(), sorted(strings.NewReplacer("try-srv-a.linux-4-left00.vhdx", "", "try-srv-a.linux-4-left00", "").Replace(before)); got != want {
+		t.Errorf("after try there are\n%s, want\n%s", got, want)
+	}
+	if said := h.said(); !strings.Contains(said, "new try-srv-a.linux-4-try000 with 1024 MB") || !strings.Contains(said, "set try-srv-a.linux-4-try000 to 2 cores") {
+		t.Errorf("Hyper-V was asked %s", said)
+	}
+	for _, c := range []struct{ env, says string }{
+		{"IMAGE=", "set IMAGE"},
+		{"DIES=yes", "the VM exited while booting"},
+	} {
+		if out, code := h.run([]string{name, c.env}, "", "try", "true"); code != 125 || !strings.Contains(out, c.says) {
+			t.Errorf("try with %s gave %d and %s", c.env, code, out)
+		}
+	}
+	if out, code := h.run([]string{name}, "", "check"); code != 125 || !strings.Contains(out, "hyperv.ps1 has no check") {
+		t.Errorf("an unknown word gave %d and %s", code, out)
+	}
+}
