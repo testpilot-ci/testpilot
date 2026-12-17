@@ -20,6 +20,7 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 )
 
 // timesFile is where testpilot split finds how long each test took, beside
@@ -176,6 +177,24 @@ func runWith(command, names []string, out, errs io.Writer) error {
 		}
 	}()
 	return cmd.Wait()
+}
+
+// readOut reads what is still being sent, for 5 seconds at most. PowerShell
+// passes on no status of a program that ended while it was sending to it, so
+// a step would pass where nothing ran.
+func readOut(in *os.File) {
+	if fi, err := in.Stat(); err != nil || fi.Mode()&os.ModeCharDevice != 0 {
+		return // a person would have to type it
+	}
+	done := make(chan struct{})
+	go func() {
+		io.Copy(io.Discard, in)
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+	}
 }
 
 // testNames reads the names of all tests, each once, in an order that does
