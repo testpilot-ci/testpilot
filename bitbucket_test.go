@@ -260,15 +260,15 @@ func (b *bitbucket) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 // bbScript is bitbucket.sh for a scope of the fake, as a pool would run it.
 func bbScript(t *testing.T, b *bitbucket) *script {
-	if runtime.GOOS == "windows" {
-		t.Skip("the scripts need bash")
-	}
-	return &script{path: "services/bitbucket.sh", env: []string{"SERVICE_URL=" + b.url, "SERVICE_TOKEN=s3cret", "SERVICE_SCOPE=" + b.scope, "TMPDIR=" + t.TempDir()}}
+	return &script{path: serviceScript(t, "bitbucket"), env: []string{"SERVICE_URL=" + b.url, "SERVICE_TOKEN=s3cret", "SERVICE_SCOPE=" + b.scope, "TMPDIR=" + t.TempDir()}}
 }
 
 // The IDs are asked for once on a Mac too, whose ps ends its line with spaces.
 func TestBitbucketAsksOnceOnAMac(t *testing.T) {
 	b := newBitbucket(t, "repositories/acme/api")
+	if !strings.HasSuffix(serviceScript(t, "bitbucket"), ".sh") {
+		t.Skip("Windows has no ps")
+	}
 	s, bin := bbScript(t, b), filepath.Dir(writeScript(t, "echo 'Thu Dec 17 13:04:41 2026    '", ""))
 	entries, _ := os.ReadDir(bin)
 	if err := os.Rename(filepath.Join(bin, entries[0].Name()), filepath.Join(bin, "ps")); err != nil {

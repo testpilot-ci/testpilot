@@ -277,3 +277,21 @@ func TestGuestOnAMac(t *testing.T) {
 		}
 	}
 }
+
+// serviceScript is the script of a service in services, as a pool runs it
+// on this system, the one for Windows PowerShell on Windows and the one for
+// bash elsewhere. Elsewhere, TESTPILOT_PWSH may name a PowerShell, and then
+// the one for Windows is run in it, as on Windows.
+func serviceScript(t *testing.T, name string) string {
+	here, _ := filepath.Abs(filepath.Join("services", name))
+	pwsh := os.Getenv("TESTPILOT_PWSH")
+	switch {
+	case runtime.GOOS == "windows":
+		return here + ".ps1"
+	case pwsh == "":
+		return here + ".sh"
+	}
+	run := filepath.Join(t.TempDir(), name+".ps1")
+	os.WriteFile(run, []byte("#!/bin/sh\nexec "+pwsh+" -NoProfile -NonInteractive -File "+here+".ps1 \"$@\"\n"), 0o755)
+	return run
+}

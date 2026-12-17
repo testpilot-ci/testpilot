@@ -2511,25 +2511,37 @@ func newService(t *testing.T) *fakeService {
 
 // Every script in services must do what Testpilot asks of it.
 func TestServices(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("the scripts need bash")
-	}
 	keys := map[string]string{
-		"http.sh":      "key srv-a-linux-0-abc self-hosted,my label",
-		"forgejo.sh":   "7 u-u tok URL self-hosted my label",
-		"gitlab.sh":    "7 tok URL",
-		"bitbucket.sh": "u-1 id-1 sec-1 w-w",
+		"http":      "key srv-a-linux-0-abc self-hosted,my label",
+		"forgejo":   "7 u-u tok URL self-hosted my label",
+		"gitlab":    "7 tok URL",
+		"bitbucket": "u-1 id-1 sec-1 w-w",
 	}
-	scopes := map[string]string{"forgejo.sh": "orgs/acme", "gitlab.sh": "groups/7", "bitbucket.sh": "workspaces/acme"}
+	scopes := map[string]string{"forgejo": "orgs/acme", "gitlab": "groups/7", "bitbucket": "workspaces/acme"}
 	// The ones that fail a job when no runner is online.
-	drops := map[string]bool{"bitbucket.sh": true}
+	drops := map[string]bool{"bitbucket": true}
 	// A service with a fake of its own, which is stricter than the shared one.
-	fakes := map[string]*fakeService{"bitbucket.sh": &newBitbucket(t, scopes["bitbucket.sh"]).fakeService}
-	paths, _ := filepath.Glob("services/*.sh")
-	// lib.sh is what the others share.
-	paths = slices.DeleteFunc(paths, func(p string) bool { return filepath.Base(p) == "lib.sh" })
-	if len(paths) != len(keys) {
-		t.Errorf("services holds %v, and only %d of them are tested", paths, len(keys))
+	fakes := map[string]*fakeService{"bitbucket": &newBitbucket(t, scopes["bitbucket"]).fakeService}
+	// Each service has a script for bash and one for Windows, and lib is
+	// what they share.
+	var names []string
+	for _, ext := range []string{".sh", ".ps1"} {
+		paths, _ := filepath.Glob("services/*" + ext)
+		for _, p := range paths {
+			if name := strings.TrimSuffix(filepath.Base(p), ext); name != "lib" && !slices.Contains(names, name) {
+				names = append(names, name)
+			}
+			if _, err := os.Stat(strings.TrimSuffix(p, ext) + map[string]string{".sh": ".ps1", ".ps1": ".sh"}[ext]); err != nil {
+				t.Errorf("%s has no twin for the other systems", p)
+			}
+		}
+	}
+	if len(names) != len(keys) {
+		t.Errorf("services holds %v, and only %d of them are tested", names, len(keys))
+	}
+	var paths []string
+	for _, name := range names {
+		paths = append(paths, serviceScript(t, name))
 	}
 	restFor = 300 * time.Millisecond
 	defer func() { restFor = time.Minute }()
@@ -2537,13 +2549,14 @@ func TestServices(t *testing.T) {
 	var wg sync.WaitGroup
 	defer wg.Wait()
 	for _, path := range paths {
+		name := names[slices.Index(paths, path)]
 		wg.Go(func() {
-			fake := fakes[filepath.Base(path)]
+			fake := fakes[name]
 			if fake == nil {
 				fake = newService(t)
 			}
 			url, busy := fake.url, &fake.busy
-			s := script{path: path, env: []string{"SERVICE_URL=" + url + "/", "SERVICE_TOKEN=s3cret", "SERVICE_SCOPE=" + scopes[filepath.Base(path)], "TMPDIR=" + t.TempDir()}}
+			s := script{path: path, env: []string{"SERVICE_URL=" + url + "/", "SERVICE_TOKEN=s3cret", "SERVICE_SCOPE=" + scopes[name], "TMPDIR=" + t.TempDir()}}
 			ctx := t.Context()
 
 			// A service that has had too many requests is left alone for as
@@ -2582,7 +2595,7 @@ func TestServices(t *testing.T) {
 			}
 
 			r, err := s.Start(ctx, "srv-a-linux-0-abc", []string{"self-hosted", "my label"})
-			if want := strings.Replace(keys[filepath.Base(path)], "URL", url, 1); err != nil || r.key != want {
+			if want := strings.Replace(keys[name], "URL", url, 1); err != nil || r.key != want {
 				t.Errorf("%s start gave %q, %v, want %q", path, r.key, err, want)
 			}
 			busy.Store(true)
@@ -2598,7 +2611,7 @@ func TestServices(t *testing.T) {
 			if _, err := s.Check(ctx); err != nil {
 				t.Errorf("%s check gave %v", path, err)
 			}
-			if got, want := s.Drops(ctx), drops[filepath.Base(path)]; got != want {
+			if got, want := s.Drops(ctx), drops[name]; got != want {
 				t.Errorf("%s says %v when asked whether it drops jobs, want %v", path, got, want)
 			}
 			s.env[1] = "SERVICE_TOKEN=wrong"
@@ -2637,12 +2650,9 @@ func TestCloud(t *testing.T) {
 // Forgejo answers not found when Actions is off for a repository, and the
 // script says what to look at.
 func TestForgejoNotFound(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("the scripts need bash")
-	}
 	srv := httptest.NewServer(http.NotFoundHandler())
 	defer srv.Close()
-	s := script{path: "services/forgejo.sh", env: []string{"SERVICE_URL=" + srv.URL, "SERVICE_TOKEN=s3cret", "SERVICE_SCOPE=repos/acme/api"}}
+	s := script{path: serviceScript(t, "forgejo"), env: []string{"SERVICE_URL=" + srv.URL, "SERVICE_TOKEN=s3cret", "SERVICE_SCOPE=repos/acme/api"}}
 	_, err := s.Check(t.Context())
 	if err == nil || !strings.Contains(err.Error(), "Actions is turned on") || !strings.Contains(err.Error(), "repos/acme/api") {
 		t.Errorf("check gave %v", err)
