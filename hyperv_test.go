@@ -246,7 +246,7 @@ func TestHypervTry(t *testing.T) {
 	h.machine("try-srv-a.linux-4-alive0", live)
 	h.machine("open-a1b2c3-srv-a.linux-0-kept00", dead)
 	h.machine("open-a1b2c3-srv-a.linux-vm-0-kept00", dead) // another pool's
-	h.machine("srv-a.linux-4-slot04", dead) // a slot's, which only its pool removes
+	h.machine("srv-a.linux-4-slot04", dead)                // a slot's, which only its pool removes
 	before := h.there()
 	name := "TESTPILOT_NAME=srv-a.linux-4-try000"
 	out, code := h.run([]string{name}, "what was sent\n", "try", `cd && read -r line && echo "$line and \"a  quote\"" && exit 7`)
