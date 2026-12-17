@@ -104,6 +104,10 @@ try {
   # Testpilot stops a guest that takes longer than BOOT_TIMEOUT.
   # The runner configuration goes over standard input. Your own ssh settings
   # are left out, so that nothing in them reaches a guest.
+  # Windows' own ssh takes NUL for no file. Another first on the PATH, such
+  # as Git's in Git Bash, does not, so it is used only where there is none.
+  $sshExe = 'ssh'
+  if ($env:SystemRoot -and (Test-Path "$env:SystemRoot\System32\OpenSSH\ssh.exe")) { $sshExe = "$env:SystemRoot\System32\OpenSSH\ssh.exe" }
   $ssh = '-F', 'NUL', '-i', $key, '-o', 'IdentitiesOnly=yes', '-o', 'StrictHostKeyChecking=no', '-o', 'UserKnownHostsFile=NUL',
          '-o', 'LogLevel=ERROR', '-o', 'ConnectTimeout=5', '-o', 'ServerAliveInterval=30', '-o', 'BatchMode=yes'
   while ($true) {
@@ -114,7 +118,7 @@ try {
     # standard input of its own, which keeps it from reading the backend's,
     # as that is for what runs after.
     $up = $false
-    if ($ip) { & { $ErrorActionPreference = 'Continue'; '' | ssh @ssh "$user@$ip" exit 0 2>$null }; $up = $LASTEXITCODE -eq 0 }
+    if ($ip) { & { $ErrorActionPreference = 'Continue'; '' | & $sshExe @ssh "$user@$ip" exit 0 2>$null }; $up = $LASTEXITCODE -eq 0 }
     if ($up) { break }
     Start-Sleep 1
   }
@@ -122,22 +126,22 @@ try {
   # testpilot try runs a command in the new machine, with this standard input.
   if ($word -eq 'try') {
     $own = $false
-    ssh @ssh "$user@$ip" (quoted $args[1])
+    & $sshExe @ssh "$user@$ip" (quoted $args[1])
     exit $LASTEXITCODE
   }
   if ($word -eq 'open') {
-    ssh -t @ssh "$user@$ip"
+    & $sshExe -t @ssh "$user@$ip"
     if ($LASTEXITCODE -eq 255) { throw 'the shell did not start' } # which is when ssh itself fails
     exit 0
   }
   if ($keep -le 0) {
-    $env:TESTPILOT_KEY | ssh @ssh "$user@$ip" $guestCmd
+    $env:TESTPILOT_KEY | & $sshExe @ssh "$user@$ip" $guestCmd
     exit $LASTEXITCODE
   }
 
   # To know whether the job failed, the backend reads what it prints.
   $failed = $false
-  $env:TESTPILOT_KEY | ssh @ssh "$user@$ip" $guestCmd | ForEach-Object {
+  $env:TESTPILOT_KEY | & $sshExe @ssh "$user@$ip" $guestCmd | ForEach-Object {
     [Console]::Out.WriteLine($_)
     if ($_ -like '*completed with result: Failed*') { $failed = $true }
   }
@@ -145,7 +149,7 @@ try {
   # The job failed. Keep its disk, and drop the oldest.
   if ($failed) {
     # Windows has no sync.
-    & { $ErrorActionPreference = 'Continue'; '' | ssh @ssh "$user@$ip" sync 2>$null }
+    & { $ErrorActionPreference = 'Continue'; '' | & $sshExe @ssh "$user@$ip" sync 2>$null }
     Stop-VM -Name $vm -TurnOff -Force
     Remove-VM -Name $vm -Force
     New-Item -ItemType Directory -Force $kept | Out-Null
