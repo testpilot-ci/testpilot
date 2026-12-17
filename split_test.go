@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
@@ -9,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // splits runs testpilot split on these names and returns what it printed.
@@ -427,7 +429,10 @@ func TestSplitInWindowsShells(t *testing.T) {
 		"Windows PowerShell, bare":       {"powershell", "-NoProfile", "-Command", "Get-Content -Encoding UTF8 names.txt | testpilot split 1/1 say run {} end; exit $LASTEXITCODE"},
 		"Windows PowerShell, quoted":     {"powershell", "-NoProfile", "-Command", "Get-Content -Encoding UTF8 names.txt | testpilot split 1/1 say run '{}' end; exit $LASTEXITCODE"},
 	} {
-		cmd := exec.Command(c[0], c[1:]...)
+		ctx, stop := context.WithTimeout(t.Context(), 40*time.Second)
+		defer stop()
+		cmd := exec.CommandContext(ctx, c[0], c[1:]...)
+		cmd.WaitDelay = 5 * time.Second
 		cmd.Dir, cmd.Env = dir, append(os.Environ(), "PATH="+dir+";"+os.Getenv("PATH"))
 		out, err := cmd.CombinedOutput()
 		t.Errorf("LOOK %s: %v, %q", name, err, out)
