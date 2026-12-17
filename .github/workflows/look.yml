@@ -17,14 +17,8 @@ jobs:
         with:
           go-version-file: go.mod
           check-latest: true
+      - run: go test -count=1 -v -timeout 200s -skip '${{ matrix.skip }}' ./...
+        timeout-minutes: 5
+        continue-on-error: true
       - shell: bash
-        run: |
-          b=$SECONDS
-          go test -count=1 -v -timeout 150s -skip '${{ matrix.skip }}' ./... > out.txt 2>&1 &
-          for i in $(seq 24); do sleep 10; jobs %1 2>/dev/null | grep -q Running || break; done
-          echo "LOOK ended after $((SECONDS - b)) s, running: $(jobs %1 | grep -c Running)"
-          grep -v '^===' out.txt | tail -5 | sed 's/^/LOOK /'
-          grep '^=== RUN' out.txt | tail -1 | sed 's/^/LOOK last /'
-          grep -A14 'goroutine .*minutes' out.txt | head -60 | sed 's/^/LOOK /'
-          tasklist | grep -i -E 'go.exe|test|say|pwsh|powershell|cmd' | sed 's/^/LOOK /'
-          exit 0
+        run: tasklist | grep -i -E 'go.exe|test|say|pwsh|powershell|cmd' | sed 's/^/LOOK /'; exit 0
