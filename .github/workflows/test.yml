@@ -112,7 +112,7 @@ jobs:
           out=$(TESTPILOT_SWEEP=yes backends/docker.sh)
           [ "$(grep -c removed <<<"$out")" = 0 ]
   podman:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
