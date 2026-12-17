@@ -60,6 +60,9 @@ started it. So it keeps the command off the host and your local network
 only when Testpilot's own user runs it, and only once a pool has started
 and loaded the firewall.
 
+With hyperv.ps1, each machine has rules of its own that keep the
+command off the host and your local network, whoever runs it.
+
 The agent itself runs outside the machine, as whoever started it.
 Anyone who may use Docker controls the whole host, so prefer rootless
 Docker or qemu.sh.

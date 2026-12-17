@@ -185,6 +185,11 @@ chains.
 
     ip daddr 192.168.1.5 tcp dport 443 accept
 
+On Windows, name it in ALLOW_LOCAL in the pool's settings instead, with
+commas between several.
+
+    ALLOW_LOCAL=192.168.1.5
+
 Your own service
 
 http.sh sends these requests to SERVICE_URL, with SERVICE_TOKEN as a

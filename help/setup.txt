@@ -187,6 +187,10 @@ restart the task.
     Copy-Item -Recurse -Force testpilot-windows-amd64\* C:\testpilot
     schtasks /run /tn testpilot-windows-hyperv
 
+From 1.1.0, jobs on Windows are kept off the local network. If yours
+need a service there, name it in ALLOW_LOCAL first, as testpilot help
+services shows.
+
 Rebuild your images if the release notes say so.
 
 Removing Testpilot

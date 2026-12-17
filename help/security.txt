@@ -13,8 +13,8 @@ depends on the host.
               away from each other.
     Mac       --net-softnet in TART_ARGS keeps machines off the local
               network and away from each other.
-    Windows   give the machines a switch of their own, and block it from
-              the local network in Windows Firewall.
+    Windows   hyperv.ps1 gives each machine rules in Hyper-V that keep it
+              off the local network and away from the others.
 
 Private repositories are safest. On a public one, anyone can open a pull
 request with code to run. Take the two steps in Public repositories in
