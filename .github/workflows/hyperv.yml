@@ -145,6 +145,7 @@ jobs:
           go build -o "$RUNNER_TEMP/testpilot.exe" .
           cat > "$RUNNER_TEMP/pool.env" <<EOF
           POOL=ci
+          LABELS=linux
           BACKEND=$GITHUB_WORKSPACE\backends\hyperv.ps1
           IMAGE=C:\hv\base.vhdx
           SWITCH=testpilot
