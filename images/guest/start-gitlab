@@ -12,6 +12,9 @@ say() { printf '%s\n' "$*" 2>/dev/null || exec >/dev/null 2>&1; }
 if [ "$(uname -s)" = Darwin ]; then
   # What a login prints of its own comes first, and is set apart.
   while IFS= read -r -d '' pair; do export "$pair" 2>/dev/null || true; done < <("${SHELL:-/bin/zsh}" -lc 'printf "\0"; env -0' </dev/null 2>/dev/null)
+  # Over ssh the keychain is shut, which git asks to keep the job's token, as
+  # GitLab's page for macOS says.
+  export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=credential.helper GIT_CONFIG_VALUE_0=
 fi
 key=${TESTPILOT_KEY:-}
 [ -n "$key" ] || read -r key

@@ -12,7 +12,12 @@ say() { printf '%s\n' "$*" 2>/dev/null || exec >/dev/null 2>&1; }
 if [ "$(uname -s)" = Darwin ]; then
   # What a login prints of its own comes first, and is set apart.
   while IFS= read -r -d '' pair; do export "$pair" 2>/dev/null || true; done < <("${SHELL:-/bin/zsh}" -lc 'printf "\0"; env -0' </dev/null 2>/dev/null)
+  # Over ssh the keychain is shut, which git asks to keep the step's token.
+  export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=credential.helper GIT_CONFIG_VALUE_0=
 fi
+# Bitbucket's runner runs a step in bash on macOS, and its name says so.
+runtime=linux-shell
+[ "$(uname -s)" != Darwin ] || runtime=macos-bash
 key=${TESTPILOT_KEY:-}
 [ -n "$key" ] || read -r key
 unset TESTPILOT_KEY
@@ -37,7 +42,7 @@ exec 3< <(exec java @<(echo "-Dbitbucket.pipelines.runner.oauth.client.secret=$s
   -XX:+IgnoreUnrecognizedVMOptions -XX:UseAVX=2 \
   -XX:-UsePerfData -XX:+DisableAttachMechanism \
   -Dbitbucket.pipelines.runner.environment=PRODUCTION \
-  -Dbitbucket.pipelines.runner.runtime=linux-shell \
+  -Dbitbucket.pipelines.runner.runtime="$runtime" \
   -Dbitbucket.pipelines.runner.account.uuid="{$account}" \
   -Dbitbucket.pipelines.runner.repository.uuid="$repo" \
   -Dbitbucket.pipelines.runner.uuid="{$runner}" \
@@ -45,7 +50,15 @@ exec 3< <(exec java @<(echo "-Dbitbucket.pipelines.runner.oauth.client.secret=$s
   -Dbitbucket.pipelines.runner.directory.working="$work" \
   -Dbitbucket.pipelines.runner.shutdown.timeout.seconds=604800 \
   -Dfile.encoding=UTF-8 -Dsun.jnu.encoding=UTF-8 -jar runner.jar 2>&1 </dev/null)
+# macOS's bash 3.2 sets no $! for it. Then it is the shell's child named
+# java, once it is java, which is looked for for five seconds.
+set +u
 java=$!
+set -u
+for _ in $(seq 50); do
+  [ -z "$java" ] || break
+  java=$(pgrep -n -x -P $$ java) || sleep 0.1
+done
 
 # end stops the runner at once, and the machine with it, before a step in it
 # can run a command.
@@ -54,6 +67,7 @@ sure() { [ -n "$known" ] || end "It did not say which version it is."; }
 online() { [ -n "$ready" ] || say "Listening for Jobs"; ready=yes; }
 
 known= asked= ready= step= told=
+ids='pipelineUuid=\{(.*)\}, stepUuid=\{(.*)\}\}'
 # The run log looks for the lines that GitHub's runner prints.
 while IFS= read -r line <&3; do
   say "$line"
@@ -75,10 +89,15 @@ while IFS= read -r line <&3; do
       [ -z "$step" ] || end "It took a second step."
       online
       step=yes
-      say "$(sed -E 's/.*pipelineUuid=\{(.*)\}, stepUuid=\{(.*)\}\}/::testpilot:: RUN_ID=\1\n::testpilot:: JOB=\2\nRunning job: \2/' <<<"$line")" ;;
+      # macOS's sed reads no \n, so bash cuts the IDs out.
+      if [[ $line =~ $ids ]]; then
+        say "::testpilot:: RUN_ID=${BASH_REMATCH[1]}"
+        say "::testpilot:: JOB=${BASH_REMATCH[2]}"
+        say "Running job: ${BASH_REMATCH[2]}"
+      fi ;;
     # The runner prints IDs and no names. Its clone knows the repository's.
     *'] Updating step progress to BUILDING.')
-      say "::testpilot:: REPOSITORY=$(sed -n 's|^\turl = [a-z]*://[^/]*/||p' "$work"/*/build/.git/config 2>/dev/null)" ;;
+      say "::testpilot:: REPOSITORY=$(sed -n 's|^[[:space:]]*url = [a-z]*://[^/]*/||p' "$work"/*/build/.git/config 2>/dev/null | sed 's|\.git$||')" ;;
     # The step's own work is over. A runner that is told to stop goes offline
     # at once, finishes its step and exits. Bitbucket fails the steps that
     # wait when none is online, so this one is halted first, which keeps it

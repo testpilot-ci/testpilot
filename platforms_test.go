@@ -227,3 +227,53 @@ func TestStartBitbucketOnWindowsFailsClosed(t *testing.T) {
 		t.Errorf("a workspace's runner gave %v\n%s\n%s", err, out, noted("started"))
 	}
 }
+
+// On macOS, Bitbucket's runner is told it runs there, and the runners of
+// GitLab and Bitbucket give a job's git no credential helper, as over ssh the
+// keychain is shut. macOS's sed reads neither \n nor \t, so the step's IDs
+// and its repository are found without them, which a sed that refuses them
+// shows here.
+func TestGuestOnAMac(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the guest scripts need bash")
+	}
+	sed, err := exec.LookPath("sed")
+	if err != nil {
+		t.Skip("there is no sed")
+	}
+	here, _ := filepath.Abs("images/guest")
+	for _, system := range []string{"Darwin", "Linux"} {
+		bin := t.TempDir()
+		for name, does := range map[string]string{
+			"uname":         "echo " + system,
+			"login":         `exec sh -c "$2"`,
+			"sed":           `for a; do case $a in *'\n'*|*'\t'*) echo "sed: this sed reads no \\n or \\t" >&2; exit 1 ;; esac; done; exec ` + sed + ` "$@"`,
+			"gitlab-runner": `echo "git=$GIT_CONFIG_COUNT,$GIT_CONFIG_KEY_0,$GIT_CONFIG_VALUE_0"`,
+			"java": `for a; do case $a in *directory.working=*) clone=${a#*=}/u-1/build/.git ;; *runtime=*) echo "$a" ;; esac; done
+				echo "git=$GIT_CONFIG_COUNT,$GIT_CONFIG_KEY_0,$GIT_CONFIG_VALUE_0"
+				mkdir -p "$clone"; printf '[remote "origin"]\n\turl = https://bitbucket.org/acme/api.git\n' > "$clone/config"
+				echo '[2026-12-11 12:23:00,117] Runner version: 8.0.0'
+				echo '[2026-12-11 12:23:10,637] Executing step. StepId{accountUuid={w-w}, repositoryUuid={r-r}, pipelineUuid={p-p}, stepUuid={s-1}}'
+				echo '[2026-12-11 12:23:12,347] Updating step progress to BUILDING.'`,
+		} {
+			os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+does+"\n"), 0o755)
+		}
+		git := map[string]string{"Darwin": "git=1,credential.helper,", "Linux": "git=,,"}[system]
+		for script, want := range map[string][]string{
+			"start-gitlab": {git},
+			"start-bitbucket": {map[string]string{"Darwin": "runtime=macos-bash", "Linux": "runtime=linux-shell"}[system], git,
+				"::testpilot:: RUN_ID=p-p\n::testpilot:: JOB=s-1\nRunning job: s-1\n", "::testpilot:: REPOSITORY=acme/api\n"},
+		} {
+			cmd := exec.Command("bash", filepath.Join(here, script))
+			cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "TMPDIR="+bin, "RUNNER_DIR="+bin,
+				"SHELL="+filepath.Join(bin, "login"), "TESTPILOT_KEY=7 tok https://gitlab.example.com r-r")
+			if script == "start-bitbucket" {
+				cmd.Env = append(cmd.Env, "TESTPILOT_KEY=u-1 id-1 sec-1 w-w r-r")
+			}
+			b, _ := cmd.CombinedOutput()
+			if missing := inOrder(string(b), want...); missing != "" || strings.Contains(string(b), "this sed") {
+				t.Errorf("on %s %s did not say %q\n%s", system, script, missing, b)
+			}
+		}
+	}
+}
