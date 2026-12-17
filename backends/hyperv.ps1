@@ -78,24 +78,26 @@ function quoted($s) {
 # network, link-local ones such as a cloud's metadata at 169.254.169.254, this
 # host, or another machine. Only this host may reach its sshd. ALLOW_LOCAL
 # names addresses or networks it may reach after all, such as a git service.
-# The rules that weigh more come first, and what none of them matches passes.
+# The rules that weigh more come first, no two of them alike, and what none
+# of them matches passes.
 function fence($vm) {
+  $w = 1000
   $private = '10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '100.64.0.0/10', '169.254.0.0/16', 'fc00::/7', 'fe80::/10'
   $hostIPs = @(Get-NetIPAddress | ForEach-Object { $_.IPAddress -replace '%.*$', '' } | Where-Object { $_ -notmatch '^(127\.|::1$)' })
   foreach ($a in $hostIPs) {
-    Add-VMNetworkAdapterExtendedAcl -VMName $vm -Action Allow -Direction Inbound -RemoteIPAddress $a -LocalPort 22 -Protocol TCP -Weight 100 -Stateful $true -IdleSessionTimeout 3600
+    Add-VMNetworkAdapterExtendedAcl -VMName $vm -Action Allow -Direction Inbound -RemoteIPAddress $a -LocalPort 22 -Protocol TCP -Weight ($w--) -Stateful $true -IdleSessionTimeout 3600
   }
   foreach ($protocol in 'TCP', 'UDP') {
-    Add-VMNetworkAdapterExtendedAcl -VMName $vm -Action Allow -Direction Outbound -RemotePort 53 -Protocol $protocol -Weight 100 -Stateful $true -IdleSessionTimeout 3600
+    Add-VMNetworkAdapterExtendedAcl -VMName $vm -Action Allow -Direction Outbound -RemotePort 53 -Protocol $protocol -Weight ($w--) -Stateful $true -IdleSessionTimeout 3600
   }
-  Add-VMNetworkAdapterExtendedAcl -VMName $vm -Action Allow -Direction Outbound -RemotePort 67 -Protocol UDP -Weight 100
-  Add-VMNetworkAdapterExtendedAcl -VMName $vm -Action Allow -Direction Inbound -LocalPort 68 -Protocol UDP -Weight 100
+  Add-VMNetworkAdapterExtendedAcl -VMName $vm -Action Allow -Direction Outbound -RemotePort 67 -Protocol UDP -Weight ($w--)
+  Add-VMNetworkAdapterExtendedAcl -VMName $vm -Action Allow -Direction Inbound -LocalPort 68 -Protocol UDP -Weight ($w--)
   foreach ($a in (setting ALLOW_LOCAL '') -split '[,\s]+' | Where-Object { $_ }) {
-    Add-VMNetworkAdapterExtendedAcl -VMName $vm -Action Allow -Direction Outbound -RemoteIPAddress $a -Weight 90 -Stateful $true -IdleSessionTimeout 3600
+    Add-VMNetworkAdapterExtendedAcl -VMName $vm -Action Allow -Direction Outbound -RemoteIPAddress $a -Weight ($w--) -Stateful $true -IdleSessionTimeout 3600
   }
   foreach ($a in $private + $hostIPs) {
     foreach ($direction in 'Inbound', 'Outbound') {
-      Add-VMNetworkAdapterExtendedAcl -VMName $vm -Action Deny -Direction $direction -RemoteIPAddress $a -Weight 10
+      Add-VMNetworkAdapterExtendedAcl -VMName $vm -Action Deny -Direction $direction -RemoteIPAddress $a -Weight ($w--)
     }
   }
 }

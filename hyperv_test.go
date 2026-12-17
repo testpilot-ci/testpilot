@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -402,19 +403,24 @@ func TestHypervFence(t *testing.T) {
 			acl = append(acl, l)
 		}
 	}
+	// Each has a weight of its own, as Hyper-V takes no two alike, and the
+	// first weigh most.
 	want := []string{
-		"acl 100 Allow Inbound 192.168.77.1 TCP 22  stateful",
-		"acl 100 Allow Inbound fe80::1 TCP 22  stateful",
-		"acl 100 Allow Inbound 203.0.113.7 TCP 22  stateful",
-		"acl 100 Allow Outbound any TCP  53 stateful",
-		"acl 100 Allow Outbound any UDP  53 stateful",
-		"acl 100 Allow Outbound any UDP  67",
-		"acl 100 Allow Inbound any UDP 68",
-		"acl 90 Allow Outbound 192.168.1.5    stateful",
-		"acl 90 Allow Outbound 10.9.0.0/16    stateful",
+		"Allow Inbound 192.168.77.1 TCP 22  stateful",
+		"Allow Inbound fe80::1 TCP 22  stateful",
+		"Allow Inbound 203.0.113.7 TCP 22  stateful",
+		"Allow Outbound any TCP  53 stateful",
+		"Allow Outbound any UDP  53 stateful",
+		"Allow Outbound any UDP  67",
+		"Allow Inbound any UDP 68",
+		"Allow Outbound 192.168.1.5    stateful",
+		"Allow Outbound 10.9.0.0/16    stateful",
 	}
 	for _, a := range []string{"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "169.254.0.0/16", "fc00::/7", "fe80::/10", "192.168.77.1", "fe80::1", "203.0.113.7"} {
-		want = append(want, "acl 10 Deny Inbound "+a, "acl 10 Deny Outbound "+a)
+		want = append(want, "Deny Inbound "+a, "Deny Outbound "+a)
+	}
+	for i := range want {
+		want[i] = fmt.Sprintf("acl %d %s", 1000-i, want[i])
 	}
 	want = append(want, "start srv-a.linux-0-fence0")
 	if strings.Join(acl, "\n") != strings.Join(want, "\n") {
