@@ -4,7 +4,7 @@ on:
 permissions:
   contents: read
 jobs:
-  pwsh-stream:
+  look:
     runs-on: windows-latest
     timeout-minutes: 8
     steps:
@@ -13,42 +13,5 @@ jobs:
         with:
           go-version-file: go.mod
           check-latest: true
-      - run: go test -count=1 -v -timeout 200s -skip TestSplitInWindowsShells ./...
-        shell: pwsh
-        timeout-minutes: 5
-  pwsh-file:
-    runs-on: windows-latest
-    timeout-minutes: 8
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-          check-latest: true
-      - run: go test -count=1 -v -timeout 200s -skip TestSplitInWindowsShells ./... > out.txt 2>&1
-        shell: pwsh
-        timeout-minutes: 5
-  bash-stream:
-    runs-on: windows-latest
-    timeout-minutes: 8
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-          check-latest: true
-      - run: go test -count=1 -v -timeout 200s -skip TestSplitInWindowsShells ./...
-        shell: bash
-        timeout-minutes: 5
-  bash-file:
-    runs-on: windows-latest
-    timeout-minutes: 8
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-          check-latest: true
-      - run: go test -count=1 -v -timeout 200s -skip TestSplitInWindowsShells ./... > out.txt 2>&1
-        shell: bash
+      - run: go test -count=1 -v -timeout 200s ./...
         timeout-minutes: 5

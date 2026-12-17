@@ -496,9 +496,18 @@ func TestOutputLimit(t *testing.T) {
 	}
 }
 
-// A line too long to hold does not hide the lines after it.
+// A line too long to hold does not hide the lines after it. What is printed
+// goes to a file, as GitHub's runner never ends a step that prints lines of a
+// megabyte, and go test prints them all when any test fails.
 func TestLongLine(t *testing.T) {
 	gh := newGitHub(t, &fakeGitHub{})
+	printed, err := os.Create(filepath.Join(t.TempDir(), "printed"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer printed.Close()
+	defer func(out *os.File) { os.Stdout = out }(os.Stdout)
+	os.Stdout = printed
 	cfg := testConfig(writeScript(t, `head -c 2097152 /dev/zero | tr '\0' x; echo; echo "Running job: x"`, `'x' * 2MB; "Running job: x"`))
 	if err := once(t, newPool(cfg, gh), "long", 0); err != nil {
 		t.Errorf("a job after a long line gave %v", err)
