@@ -66,6 +66,7 @@ try {
   $ssh = '-F', 'NUL', '-i', $key, '-o', 'IdentitiesOnly=yes', '-o', 'StrictHostKeyChecking=no', '-o', 'UserKnownHostsFile=NUL',
          '-o', 'LogLevel=ERROR', '-o', 'ConnectTimeout=5', '-o', 'ServerAliveInterval=30', '-o', 'BatchMode=yes'
   while ($true) {
+    if ((Get-VM -Name $name).State -eq 'Off') { throw 'the VM exited while booting' }
     $ip = (Get-VMNetworkAdapter -VMName $name).IPAddresses | Where-Object { $_ -match '^\d+\.\d+\.\d+\.\d+$' } | Select-Object -First 1
     # Windows PowerShell stops on any line ssh prints to stderr while the
     # guest is still booting, unless told to carry on.

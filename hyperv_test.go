@@ -211,3 +211,13 @@ func TestHypervSweep(t *testing.T) {
 		t.Errorf("with nothing left the pool said %s", out)
 	}
 }
+
+// A machine that stops while it boots fails the backend at once, rather than
+// when BOOT_TIMEOUT comes, and is removed.
+func TestHypervDiesBooting(t *testing.T) {
+	h := newHyperV(t)
+	out, code := h.run([]string{"TESTPILOT_NAME=srv-a.linux-0-dies00", "DIES=yes"}, "")
+	if code != 1 || !strings.Contains(out, "the VM exited while booting") || h.there() != "" {
+		t.Errorf("it gave %d and said %s\nand left %q", code, out, h.there())
+	}
+}
