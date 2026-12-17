@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -144,5 +145,85 @@ time="2026-12-17T10:00:09Z" level=info msg="Job succeeded" duration_s=7 job=7 pr
 	}
 	if got := noted("started"); got != "--log-format\ntext\nrun-single\n--config\nconfig.toml\n--runner\ntestpilot\n--max-builds\n1" {
 		t.Errorf("the runner was started with\n%s", got)
+	}
+}
+
+// bitbucketPlay is what Bitbucket's runner 8.0.0 prints for one step that
+// passes, and the second it would take if it were let.
+const bitbucketPlay = `[2026-12-11 12:23:00,117] Runner version: VERSION
+[2026-12-11 12:23:00,200] Updating runner state to "ONLINE".
+[2026-12-11 12:23:30,200] Updating runner state to "ONLINE".
+[2026-12-11 12:23:31,000] Executing step. StepId{accountUuid={w-w}, repositoryUuid={r-r}, pipelineUuid={p-p}, stepUuid={s-1}}
++clone
+[2026-12-11 12:23:32,000] Updating step progress to BUILDING.
+[2026-12-11 12:23:40,000] Updating step progress to PARSING_TEST_RESULTS.
++sleep 200
+[2026-12-11 12:23:41,000] Completing step with result Result{status=PASSED, error=None}.
+[2026-12-11 12:23:41,100] Setting runner state to not executing step.
++sleep 3000
+[2026-12-11 12:23:44,000] Executing step. StepId{accountUuid={w-w}, repositoryUuid={r-r}, pipelineUuid={p-p}, stepUuid={s-2}}
+`
+
+// A Bitbucket step on Windows runs in Bitbucket's Windows runner, which is
+// held where the step's own work is over until standard input ends, and is
+// ended once the step is reported, before it takes another.
+func TestStartBitbucketOnWindows(t *testing.T) {
+	cmd, noted := windowsGuest(t, "start-bitbucket.ps1", "java", strings.Replace(bitbucketPlay, "VERSION", "8.0.0", 1))
+	in, _ := cmd.StdinPipe()
+	out, _ := os.CreateTemp(t.TempDir(), "out")
+	defer out.Close()
+	cmd.Stdout, cmd.Stderr = out, out
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	io.WriteString(in, "u-1 id-1 sec-1 w-w r-r later=x\n")
+	said := func() string { b, _ := os.ReadFile(out.Name()); return strings.ReplaceAll(string(b), "\r", "") }
+	for start := time.Now(); !strings.Contains(said(), "::testpilot:: LEAVING\n"); time.Sleep(50 * time.Millisecond) {
+		if time.Since(start) > 30*time.Second {
+			t.Fatalf("it never said that it is leaving\n%s", said())
+		}
+	}
+	time.Sleep(time.Second)
+	if got := said(); !strings.HasSuffix(got, "] Updating step progress to PARSING_TEST_RESULTS.\n::testpilot:: LEAVING\n") {
+		t.Errorf("the runner went on while standard input was open\n%s", got)
+	}
+	in.Close()
+	err := cmd.Wait()
+	got := said()
+	if missing := inOrder(got, "] Runner version: 8.0.0\nCurrent runner version: '8.0.0'\n", "stepUuid={s-1}}\nListening for Jobs\n::testpilot:: RUN_ID=p-p\n::testpilot:: JOB=s-1\nRunning job: s-1\n",
+		"] Updating step progress to BUILDING.\n::testpilot:: REPOSITORY=acme/api\n", "\nJob completed with result: Succeeded\n"); err != nil || missing != "" || strings.Contains(got, "s-2") {
+		t.Errorf("it gave %v, and did not say %q, or took a second step\n%s", err, missing, got)
+	}
+	started := "\n" + noted("started") + "\n"
+	for _, option := range []string{"account.uuid={w-w}", "repository.uuid={r-r}", "uuid={u-1}", "oauth.client.id=id-1", "runtime=windows-powershell", "shutdown.timeout.seconds=604800"} {
+		if !strings.Contains(started, "\n-Dbitbucket.pipelines.runner."+option+"\n") {
+			t.Errorf("java was started without %s\n%s", option, started)
+		}
+	}
+	if !strings.Contains(started, "\n-XX:-UsePerfData\n-XX:+DisableAttachMechanism\n") || strings.Contains(started, "sec-1") {
+		t.Errorf("java was started with\n%s", started)
+	}
+	if options := noted("options"); options != `"-Dbitbucket.pipelines.runner.oauth.client.secret=sec-1"` {
+		t.Errorf("java's options were %q", options)
+	}
+	if r, rec := slotOf(got); r.job.IsZero() || rec.Repository != "acme/api" || rec.Job != "s-1" {
+		t.Errorf("status has %+v", rec)
+	}
+}
+
+// A runner of another version is ended before it takes a step, and a
+// workspace's runner has no repository.
+func TestStartBitbucketOnWindowsFailsClosed(t *testing.T) {
+	cmd, _ := windowsGuest(t, "start-bitbucket.ps1", "java", strings.Replace(bitbucketPlay, "VERSION", "9.1.0", 1))
+	cmd.Stdin = strings.NewReader("u-1 id-1 sec-1 w-w r-r\n")
+	b, err := cmd.CombinedOutput()
+	out := strings.ReplaceAll(string(b), "\r", "")
+	if err == nil || !strings.HasSuffix(out, "start-bitbucket ended the runner. It is version 9.1.0, and only 8.0.0 is known to stop after one step.\n") || strings.Contains(out, "Executing step") {
+		t.Errorf("a newer runner gave %v\n%s", err, out)
+	}
+	cmd, noted := windowsGuest(t, "start-bitbucket.ps1", "java", "+exit 0\n")
+	cmd.Stdin = strings.NewReader("u-1 id-1 sec-1 w-w\n")
+	if out, err := cmd.CombinedOutput(); err != nil || !strings.Contains(noted("started"), "\n-Dbitbucket.pipelines.runner.repository.uuid=\n") {
+		t.Errorf("a workspace's runner gave %v\n%s\n%s", err, out, noted("started"))
 	}
 }
