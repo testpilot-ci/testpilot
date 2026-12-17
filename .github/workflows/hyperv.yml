@@ -139,6 +139,18 @@ jobs:
           go-version-file: go.mod
           check-latest: true
 
+      - name: Debug try
+        shell: bash
+        env:
+          TESTPILOT_NAME: ci-1-debug0
+        run: |
+          (for i in $(seq 16); do sleep 15; powershell.exe -NoProfile -Command 'Get-VM | ft Name,State,@{n="ip";e={$_.NetworkAdapters.IPAddresses -join " "}} -HideTableHeaders | Out-String -Width 200' | grep -v '^\s*$'; done) &
+          rc=0
+          echo 'sent in' | timeout 240 powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command 'Set-PSDebug -Trace 1; & .\backends\hyperv.ps1 try "cat; echo \"a  b\"; exit 3"; exit $LASTEXITCODE' 2>&1 | tail -60 || rc=$?
+          echo "rc $rc"
+          powershell.exe -NoProfile -Command 'Get-VM | Stop-VM -TurnOff -Force -Passthru | Remove-VM -Force'
+          wait
+
       - name: Try a command with testpilot try
         shell: bash
         run: |
@@ -153,7 +165,7 @@ jobs:
           CPUS=2
           MEMORY=2GB
           SSH_KEY=C:\hv\key
-          JOB_TIMEOUT=10m
+          JOB_TIMEOUT=4m
           EOF
           # The folder's files reach the machine, quotes reach its shell,
           # and the command's status comes back.
