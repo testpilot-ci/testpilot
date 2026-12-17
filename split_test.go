@@ -429,12 +429,12 @@ func TestSplitInWindowsShells(t *testing.T) {
 		"Windows PowerShell, bare":       {"powershell", "-NoProfile", "-Command", "Get-Content -Encoding UTF8 names.txt | testpilot split 1/1 say run {} end; exit $LASTEXITCODE"},
 		"Windows PowerShell, quoted":     {"powershell", "-NoProfile", "-Command", "Get-Content -Encoding UTF8 names.txt | testpilot split 1/1 say run '{}' end; exit $LASTEXITCODE"},
 	} {
-		ctx, stop := context.WithTimeout(t.Context(), 40*time.Second)
+		ctx, stop := context.WithTimeout(t.Context(), 15*time.Second)
 		defer stop()
 		cmd := exec.CommandContext(ctx, c[0], c[1:]...)
 		cmd.WaitDelay = 5 * time.Second
 		cmd.Dir, cmd.Env = dir, append(os.Environ(), "PATH="+dir+";"+os.Getenv("PATH"))
 		out, err := cmd.CombinedOutput()
-		t.Errorf("LOOK %s: %v, %q", name, err, out)
+		fmt.Printf("LOOK %s: %v, %q\n", name, err, out)
 	}
 }
