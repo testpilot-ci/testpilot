@@ -116,10 +116,11 @@ switch ($args[0]) {
   'left' {
     $names = @(named "$env:TESTPILOT_HOST." '^[^.]+-[0-9]+-[a-z0-9]+$' | ForEach-Object { $_.Split(' ', 2)[1] })
     if (-not $names) { exit 0 }
-    "Bitbucket still lists these runners with this host's name, and their keys still work."
-    "Delete them under Runners, in the Pipelines settings of $scope."
-    $names | Select-Object -First 20
-    if ($names.Count -gt 20) { "and $($names.Count - 20) more" }
+    # One string, so that its lines end as on the other systems.
+    $lines = @("Bitbucket still lists these runners with this host's name, and their keys still work.",
+      "Delete them under Runners, in the Pipelines settings of $scope.") + @($names | Select-Object -First 20)
+    if ($names.Count -gt 20) { $lines += "and $($names.Count - 20) more" }
+    $lines -join "`n"
   }
   # Bitbucket fails a step when no runner with its labels is online.
   'online' {}
