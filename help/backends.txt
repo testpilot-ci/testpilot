@@ -54,7 +54,8 @@ and give it to a pool.
 
 Linux jobs find it at /share, and macOS jobs at /Volumes/My Shared
 Files/share. It can be any storage mounted on the host, such as a
-network drive or an object store.
+network drive or an object store. hyperv.ps1 cannot share a folder, as
+Hyper-V has no way to share one with a Linux machine.
 
 Any job in the pool can change these files, so share only between jobs
 you trust. Give Docker and virtual machine pools separate folders, and
@@ -77,17 +78,17 @@ it exits with 125, as testpilot try does.
     testpilot open host.env pools/linux.env
 
 Run these as Testpilot's own user. A kept machine may hold the job's
-secrets, and takes up disk until newer ones replace it. With qemu.sh, a
-new IMAGE makes old kept machines useless. hyperv.ps1 keeps none. A Mac
-can open a macOS machine only while it runs fewer than two.
+secrets, and takes up disk until newer ones replace it. With qemu.sh
+and hyperv.ps1, a new IMAGE makes old kept machines useless. A Mac can
+open a macOS machine only while it runs fewer than two.
 
 Left behind
 
 A pool stopped by force, such as by a power cut, leaves its machines
 and disks behind. It removes them when it next starts, and says so. It
 removes only what it made, never a machine of testpilot try or open, or
-one that is kept. hyperv.ps1 cleans up each slot as its next runner
-starts.
+one that is kept. On Windows, a testpilot try or open that is stopped
+leaves its machine, and the next one removes it.
 
 Instant start
 

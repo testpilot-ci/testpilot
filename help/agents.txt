@@ -33,8 +33,7 @@ Put this where your agent looks for instructions, such as AGENTS.md.
 Many at once
 
 With docker.sh, agents can try as many things at once as the host has
-room for. With qemu.sh, each pool tries one thing at a time. hyperv.ps1
-does not support testpilot try.
+room for. With qemu.sh, each pool tries one thing at a time.
 
 Any system
 
@@ -54,7 +53,7 @@ pool file for it. You do not need to run the pool.
 Staying safe
 
 The command sees the files you send and nothing else of yours. With
-docker.sh it has the same network as the pool's jobs.
+docker.sh and hyperv.ps1 it has the same network as the pool's jobs.
 
 With qemu.sh on Linux, the firewall knows a machine by the user who
 started it. So it keeps the command off the host and your local network
