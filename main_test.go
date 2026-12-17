@@ -1734,7 +1734,7 @@ func TestBackendNeeds(t *testing.T) {
 		t.Skip("the backends need bash")
 	}
 	given := []string{"IMAGE=image", "POOL=linux", "TESTPILOT_NAME=srv-a.linux-0-abc", "TESTPILOT_SLOT=0", "TESTPILOT_KEY=k"}
-	for _, backend := range []string{"docker", "qemu", "tart"} {
+	for _, backend := range []string{"docker", "podman", "qemu", "tart"} {
 		for _, c := range []struct {
 			args    []string
 			missing string
@@ -2104,7 +2104,7 @@ func TestImageSetting(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the backends need bash")
 	}
-	for _, name := range []string{"docker.sh", "qemu.sh", "tart.sh"} {
+	for _, name := range []string{"docker.sh", "podman.sh", "qemu.sh", "tart.sh"} {
 		cmd := exec.Command("bash", "backends/"+name)
 		cmd.Env = append(os.Environ(), "IMAGE=")
 		if out, err := cmd.CombinedOutput(); err == nil || !strings.Contains(string(out), "IMAGE is not set") {
