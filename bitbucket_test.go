@@ -774,3 +774,28 @@ func TestStartBitbucketOutlivesItsWatcher(t *testing.T) {
 		t.Errorf("the runner was told to stop after %q, so its step was cut short", told)
 	}
 }
+
+// A pool of Windows or macOS machines, which its LABELS say, has Bitbucket's
+// runner of that system, whose label a step asks for. Any other pool has the
+// Linux Shell one, as before.
+func TestBitbucketRunsOn(t *testing.T) {
+	for _, c := range []struct{ setting, want string }{
+		{"LABELS=macos,arm64", "self.hosted macos arm64"},
+		{"LABELS=Windows x64", "self.hosted windows x64"},
+		{"GUEST_CMD=powershell -NoProfile -ExecutionPolicy Bypass -File C:/testpilot/start-bitbucket.ps1", "self.hosted windows"},
+		{"LABELS=x64,macos-15", "self.hosted linux.shell x64"},
+		{"LABELS=", "self.hosted linux.shell"},
+	} {
+		b := newBitbucket(t, "workspaces/acme")
+		s := bbScript(t, b)
+		s.env = append(s.env, c.setting)
+		// The pool gives its runners the labels in LABELS, and more.
+		labels := []string{"self-hosted"}
+		if l, ok := strings.CutPrefix(c.setting, "LABELS="); ok {
+			labels = append(labels, strings.FieldsFunc(l, func(r rune) bool { return r == ',' || r == ' ' })...)
+		}
+		if _, err := s.Start(t.Context(), "srv-a-mac-0-abc123", labels); err != nil || b.labels() != c.want {
+			t.Errorf("with %s the runner has %s, %v, want %s", c.setting, b.labels(), err, c.want)
+		}
+	}
+}

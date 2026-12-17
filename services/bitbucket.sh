@@ -71,8 +71,13 @@ case ${1:-} in
       done <<<"$left"
       printf '%s\n' "$pool" "$ids" >"$memo"
     fi
+    kind=linux.shell
+    # A pool whose LABELS has windows or macos has Bitbucket's runner of that
+    # system, whose label is Bitbucket's own, and so has one of start-bitbucket.ps1.
+    case ",$(tr 'A-Z ' 'a-z,' <<<"${LABELS:-}")," in *,windows,*) kind=windows ;; *,macos,*) kind=macos ;; esac
+    case ${GUEST_CMD:-} in *start-bitbucket.ps1*) kind=windows ;; esac
     # The guest's start-bitbucket takes this line apart.
-    ask "$runners" -d "$(jq -n --arg name "$TESTPILOT_NAME" --argjson labels "$labels" '{name: $name, labels: (["linux.shell"] + $labels)}')" |
+    ask "$runners" -d "$(jq -n --arg name "$TESTPILOT_NAME" --arg kind "$kind" --argjson labels "$labels" '{name: $name, labels: ([$kind] + $labels)}')" |
       jq -er --arg ids "$ids" '[.uuid[1:-1], .oauth_client.id, .oauth_client.secret, $ids] | select(all(. != null and . != "")) | join(" ")' ;;
   stop)
     runner=$runners/%7B${TESTPILOT_KEY%% *}%7D
