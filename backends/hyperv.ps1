@@ -3,13 +3,14 @@
 # the other virtual machine backends.
 # Settings are IMAGE, CPUS (4), MEMORY_MB (8192), which Testpilot works out
 # from MEMORY, SWITCH (Default Switch), SECURE_BOOT (on), SSH_KEY, GUEST_USER
-# (runner) and GUEST_CMD (start-runner).
+# (runner), GUEST_CMD (start-runner) and KEEP_FAILED, how many machines with
+# failed jobs to keep.
 $ErrorActionPreference = 'Stop'
 $word = $args[0]
-if ($word -and $word -ne 'try') { [Console]::Error.WriteLine("hyperv.ps1 has no $word"); exit 125 }
+if ($word -and $word -notin 'try', 'open') { [Console]::Error.WriteLine("hyperv.ps1 has no $word"); exit 125 }
 function setting($name, $default) { $v = [Environment]::GetEnvironmentVariable($name); if ($v) { $v } else { $default } }
 
-# testpilot try passes on what the backend exits with, as the status of what
+# testpilot try and open pass on what the backend exits with, as the status of what
 # ran in the machine. Until something runs there, a failure is the backend's
 # own and it exits with 125, so that nobody takes it for a failed test.
 $own = [bool]$word
@@ -18,18 +19,28 @@ $name = $env:TESTPILOT_NAME
 $key = setting SSH_KEY "$HOME\.ssh\testpilot"
 $user = setting GUEST_USER runner
 $guestCmd = setting GUEST_CMD start-runner
-# A machine of testpilot try has a name of its own, which no pool takes for
-# one of its slots.
-$vm = if ($word) { "$word-$name" } else { $name }
+# A machine of testpilot try or open has a name of its own, which no pool
+# takes for one of its slots. One kept machine can be open more than once.
+$vm = switch ($word) {
+  try { "try-$name" }
+  open { "open-$([guid]::NewGuid().ToString('N').Substring(0, 6))-$name" }
+  default { $name }
+}
 $vhd = Join-Path $env:TEMP "$vm.vhdx"
+# The disks of failed jobs are kept in LOG_DIR, with a file that has the time
+# of the IMAGE they grew from.
+$logs = setting LOG_DIR logs
+$keep = if ($logs -eq 'off') { 0 } else { [int](setting KEEP_FAILED 0) }
+$kept = Join-Path (Join-Path ([IO.Path]::Combine((Get-Location).Path, $logs)) kept) $env:POOL
 
 # A slot past a smaller SIZE never starts again, so its machine would stay.
 # Each machine's notes hold the mark of the backend that made it, its process
 # and when that began. When Testpilot sets TESTPILOT_SWEEP, which it does for
 # the first machine after a pool starts, the machines of any slot of this pool
 # whose backend is gone are removed. One with no mark is left alone.
-# testpilot try is killed at once on Windows when it is stopped, and leaves
-# its machine, so each one removes those of earlier ones whose backend is gone.
+# testpilot try and open are killed at once on Windows when they are stopped,
+# and leave their machine, so each removes those of earlier ones whose backend
+# is gone.
 function mark { "testpilot $PID $((Get-Process -Id $PID).StartTime.ToUniversalTime().Ticks)" }
 function left($mark) {
   if ($mark -notmatch '^testpilot (\d+) (\d+)$') { return $false }
@@ -63,7 +74,7 @@ function quoted($s) {
 try {
   if (-not $image) { throw 'set IMAGE to a .vhdx runner image' }
   if ($word) {
-    sweep "^try-$pool-\d+-[^-]+$" 'an earlier testpilot try'
+    sweep "^(try|open-\w+)-$pool-\d+-[^-]+$" 'an earlier testpilot try or open'
   } else {
     # A runner stopped by force leaves its machine behind. Remove any that an
     # earlier run of this slot left, by the name it shares with this one. The
@@ -76,7 +87,14 @@ try {
     if ($env:TESTPILOT_SWEEP) { sweep "^$pool-\d+-[^-]+$" 'an earlier run of this pool' }
   }
 
-  New-VHD -Path $vhd -ParentPath $image -Differencing | Out-Null
+  # testpilot open wants a shell in a copy of a machine that was kept.
+  $parent = $image
+  if ($word -eq 'open') {
+    $parent = Join-Path $kept "$name.vhdx"
+    if (-not (Test-Path $parent)) { throw 'that machine is no longer kept' }
+    if ((Get-Item $image).LastWriteTimeUtc -gt (Get-Item (Join-Path $kept "$name.base")).LastWriteTimeUtc) { throw 'IMAGE has been rebuilt since, so that machine is lost' }
+  }
+  New-VHD -Path $vhd -ParentPath $parent -Differencing | Out-Null
   New-VM -Name $vm -Generation 2 -VHDPath $vhd -SwitchName (setting SWITCH 'Default Switch') -MemoryStartupBytes ([int64](setting MEMORY_MB 8192) * 1MB) | Out-Null
   Set-VM -Name $vm -ProcessorCount (setting CPUS 4) -AutomaticCheckpointsEnabled $false -Notes (mark)
   if ((setting SECURE_BOOT on) -eq 'off') { Set-VMFirmware -VMName $vm -EnableSecureBoot Off }
@@ -106,8 +124,38 @@ try {
     ssh @ssh "$user@$ip" (quoted $args[1])
     exit $LASTEXITCODE
   }
-  $env:TESTPILOT_KEY | ssh @ssh "$user@$ip" $guestCmd
-  exit $LASTEXITCODE
+  if ($word -eq 'open') {
+    ssh -t @ssh "$user@$ip"
+    if ($LASTEXITCODE -eq 255) { throw 'the shell did not start' } # which is when ssh itself fails
+    exit 0
+  }
+  if ($keep -le 0) {
+    $env:TESTPILOT_KEY | ssh @ssh "$user@$ip" $guestCmd
+    exit $LASTEXITCODE
+  }
+
+  # To know whether the job failed, the backend reads what it prints.
+  $failed = $false
+  $env:TESTPILOT_KEY | ssh @ssh "$user@$ip" $guestCmd | ForEach-Object {
+    [Console]::Out.WriteLine($_)
+    if ($_ -like '*completed with result: Failed*') { $failed = $true }
+  }
+  $code = $LASTEXITCODE
+  # The job failed. Keep its disk, and drop the oldest.
+  if ($failed) {
+    # Windows has no sync.
+    & { $ErrorActionPreference = 'Continue'; ssh -n @ssh "$user@$ip" sync 2>$null }
+    Stop-VM -Name $vm -TurnOff -Force
+    Remove-VM -Name $vm -Force
+    New-Item -ItemType Directory -Force $kept | Out-Null
+    Move-Item $vhd (Join-Path $kept "$name.vhdx")
+    (New-Item -ItemType File -Force (Join-Path $kept "$name.base")).LastWriteTimeUtc = (Get-Item $image).LastWriteTimeUtc
+    [Console]::Out.WriteLine('::testpilot:: KEPT=yes')
+    Get-ChildItem (Join-Path $kept '*.vhdx') | Sort-Object LastWriteTimeUtc -Descending | Select-Object -Skip $keep | ForEach-Object {
+      Remove-Item $_.FullName, ($_.FullName -replace '\.vhdx$', '.base') -ErrorAction SilentlyContinue
+    }
+  }
+  exit $code
 } catch {
   if (-not $own) { throw }
   [Console]::Error.WriteLine($_)

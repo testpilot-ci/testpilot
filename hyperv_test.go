@@ -5,11 +5,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // fakeHyperV is Hyper-V as far as hyperv.ps1 uses it, in PowerShell. Each
@@ -232,6 +234,8 @@ func TestHypervTry(t *testing.T) {
 	live, _, _ := hypervMarks(t, h.ps)
 	h.machine("try-srv-a.linux-4-left00", dead)
 	h.machine("try-srv-a.linux-4-alive0", live)
+	h.machine("open-a1b2c3-srv-a.linux-0-kept00", dead)
+	h.machine("open-a1b2c3-srv-a.linux-vm-0-kept00", dead) // another pool's
 	h.machine("srv-a.linux-4-slot04", dead) // a slot's, which only its pool removes
 	before := h.there()
 	name := "TESTPILOT_NAME=srv-a.linux-4-try000"
@@ -239,10 +243,11 @@ func TestHypervTry(t *testing.T) {
 	if code != 7 || !strings.Contains(out, `what was sent and "a  quote"`) {
 		t.Errorf("try gave %d and %s", code, out)
 	}
-	if !strings.Contains(out, "removed the machine try-srv-a.linux-4-left00, which an earlier testpilot try left behind") || strings.Count(out, "removed the machine") != 1 {
+	if !strings.Contains(out, "removed the machine try-srv-a.linux-4-left00, which an earlier testpilot try or open left behind") ||
+		!strings.Contains(out, "removed the machine open-a1b2c3-srv-a.linux-0-kept00,") || strings.Count(out, "removed the machine") != 2 {
 		t.Errorf("try said %s", out)
 	}
-	if got, want := h.there(), sorted(strings.NewReplacer("try-srv-a.linux-4-left00.vhdx", "", "try-srv-a.linux-4-left00", "").Replace(before)); got != want {
+	if got, want := h.there(), sorted(strings.NewReplacer("try-srv-a.linux-4-left00.vhdx", "", "try-srv-a.linux-4-left00", "", "open-a1b2c3-srv-a.linux-0-kept00.vhdx", "", "open-a1b2c3-srv-a.linux-0-kept00 ", " ").Replace(before)); got != want {
 		t.Errorf("after try there are\n%s, want\n%s", got, want)
 	}
 	if said := h.said(); !strings.Contains(said, "new try-srv-a.linux-4-try000 with 1024 MB") || !strings.Contains(said, "set try-srv-a.linux-4-try000 to 2 cores") {
@@ -258,5 +263,66 @@ func TestHypervTry(t *testing.T) {
 	}
 	if out, code := h.run([]string{name}, "", "check"); code != 125 || !strings.Contains(out, "hyperv.ps1 has no check") {
 		t.Errorf("an unknown word gave %d and %s", code, out)
+	}
+}
+
+// With KEEP_FAILED, the disk of a failed job is kept in LOG_DIR, as many as
+// it says, and testpilot open starts a shell in a copy of one. A job that
+// passes keeps nothing, and neither does a pool without KEEP_FAILED or
+// without LOG_DIR.
+func TestHypervKeeps(t *testing.T) {
+	h := newHyperV(t)
+	kept := func() string {
+		names, _ := filepath.Glob(filepath.Join(h.kept, "*"))
+		for i := range names {
+			names[i] = filepath.Base(names[i])
+		}
+		return strings.Join(names, " ")
+	}
+	job := func(name string, env ...string) string {
+		out, code := h.run(append([]string{"TESTPILOT_NAME=srv-a.linux-0-" + name}, env...), "")
+		if code != 0 || !strings.Contains(out, "the runner got k") || h.there() != "" {
+			t.Fatalf("the job %s gave %d and %s\nand left %q", name, code, out, h.there())
+		}
+		return out
+	}
+	job("pass00", "KEEP_FAILED=2")
+	job("fail00", "RESULT=Failed")
+	job("fail01", "RESULT=Failed", "KEEP_FAILED=2", "LOG_DIR=off")
+	if got := kept(); got != "" {
+		t.Errorf("there was kept %q", got)
+	}
+	for _, name := range []string{"fail02", "fail03", "fail04"} {
+		if out := job(name, "RESULT=Failed", "KEEP_FAILED=2"); !strings.Contains(out, "::testpilot:: KEPT=yes") {
+			t.Errorf("the job %s said %s", name, out)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if got := kept(); got != "srv-a.linux-0-fail03.base srv-a.linux-0-fail03.vhdx srv-a.linux-0-fail04.base srv-a.linux-0-fail04.vhdx" {
+		t.Errorf("there was kept %q", got)
+	}
+	h.said()
+
+	// Opening one leaves it as it was, so it is not taken for the newest.
+	out, code := h.run([]string{"TESTPILOT_NAME=srv-a.linux-0-fail03"}, "", "open")
+	if code != 0 || !strings.Contains(out, "a shell") || h.there() != "" {
+		t.Errorf("open gave %d and %s\nand left %q", code, out, h.there())
+	}
+	if said := h.said(); !regexp.MustCompile(`^disk open-\w{6}-srv-a\.linux-0-fail03\.vhdx on srv-a\.linux-0-fail03\.vhdx\n`).MatchString(said) {
+		t.Errorf("Hyper-V was asked %s", said)
+	}
+	job("fail05", "RESULT=Failed", "KEEP_FAILED=2")
+	if got := kept(); got != "srv-a.linux-0-fail04.base srv-a.linux-0-fail04.vhdx srv-a.linux-0-fail05.base srv-a.linux-0-fail05.vhdx" {
+		t.Errorf("there was kept %q", got)
+	}
+
+	// One that is gone, or older than IMAGE, cannot be opened.
+	if out, code := h.run([]string{"TESTPILOT_NAME=srv-a.linux-0-fail03"}, "", "open"); code != 125 || !strings.Contains(out, "that machine is no longer kept") {
+		t.Errorf("open of one that went gave %d and %s", code, out)
+	}
+	later := time.Now().Add(time.Hour)
+	os.Chtimes(h.image, later, later)
+	if out, code := h.run([]string{"TESTPILOT_NAME=srv-a.linux-0-fail05"}, "", "open"); code != 125 || !strings.Contains(out, "IMAGE has been rebuilt since") || h.there() != "" {
+		t.Errorf("open of one older than IMAGE gave %d and %s", code, out)
 	}
 }
