@@ -223,3 +223,91 @@ jobs:
           if (Get-VM) { throw 'a machine was left behind' }
           if (Test-Path "$env:TEMP\ci-3-killed.vhdx") { throw 'a disk was left behind' }
           'the machine of a killed pool was swept'
+
+      - name: Read a very long line in pieces
+        shell: powershell
+        env:
+          KEEP_FAILED: '1'
+          TESTPILOT_NAME: ci-0-long
+          GUEST_CMD: "head -c 300000000 /dev/zero | tr '\\0' a; echo; echo Job test completed with result: Failed"
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $out = "$env:RUNNER_TEMP\long.out"
+          $p = Start-Process powershell.exe -ArgumentList '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', 'backends\hyperv.ps1' -PassThru -NoNewWindow -RedirectStandardOutput $out
+          $null = $p.Handle
+          $peak = 0
+          while (-not $p.HasExited) {
+            try { $p.Refresh(); $peak = [Math]::Max($peak, $p.WorkingSet64) } catch { }
+            Start-Sleep -Milliseconds 200
+          }
+          $p.WaitForExit()
+          $size = (Get-Item $out).Length
+          $end = Get-Content $out -Tail 2
+          "the job printed $size bytes, and the backend took $([int]($peak / 1MB)) MB at most"
+          $end
+          if ($p.ExitCode -ne 0) { throw "hyperv.ps1 exited with $($p.ExitCode)" }
+          if ($size -lt 300000000) { throw 'the line did not come through whole' }
+          if (($end -join "`n") -ne "Job test completed with result: Failed`n::testpilot:: KEPT=yes") { throw 'the job was not kept' }
+          if ($peak -gt 200MB) { throw 'the backend held the line in memory' }
+
+      - name: Keep a job to the internet
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Continue'
+          # Something on this host for a job to reach, which Windows Firewall
+          # lets through, so that only the fence can keep a job from it.
+          New-NetFirewallRule -DisplayName testpilot-fence-check -Direction Inbound -Protocol TCP -LocalPort 8080 -Action Allow | Out-Null
+          $listener = Start-Job { $l = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Any, 8080); $l.Start(); while ($true) { $l.AcceptTcpClient().Close() } }
+          $lan = (Get-NetIPConfiguration | Where-Object IPv4DefaultGateway | Select-Object -First 1).IPv4Address.IPAddress
+          "this host is $lan on its own network"
+          try {
+            Invoke-RestMethod -Headers @{ Metadata = 'true' } -TimeoutSec 5 'http://169.254.169.254/metadata/instance?api-version=2021-02-01' | Out-Null
+            'this host reaches the metadata at 169.254.169.254'
+          } catch { "this host does not reach the metadata at 169.254.169.254, $_" }
+
+          # Another job's machine, whose backend is killed so that it stays.
+          # It moves to 192.168.77.20 and serves on port 8000.
+          $ssh = '-F', 'NUL', '-i', 'C:\hv\key', '-o', 'StrictHostKeyChecking=no', '-o', 'UserKnownHostsFile=NUL', '-o', 'ConnectTimeout=5', '-o', 'BatchMode=yes', '-o', 'LogLevel=ERROR'
+          $env:TESTPILOT_NAME = 'ci-2-other'
+          $env:GUEST_CMD = 'sleep 600'
+          $p = Start-Process powershell.exe -ArgumentList '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', 'backends\hyperv.ps1' -PassThru -NoNewWindow
+          $deadline = (Get-Date).AddMinutes(5)
+          do { Start-Sleep 3; '' | ssh @ssh runner@192.168.77.10 true 2>$null } until ($LASTEXITCODE -eq 0 -or (Get-Date) -gt $deadline)
+          taskkill /T /F /PID $p.Id | Out-Null
+          '' | ssh @ssh runner@192.168.77.10 "nohup sh -c 'python3 -m http.server 8000 & sleep 1; sudo ip addr add 192.168.77.20/24 dev eth0; sudo ip addr del 192.168.77.10/24 dev eth0' >/dev/null 2>&1 &"
+          Start-Sleep 5
+          $served = '' | ssh @ssh runner@192.168.77.20 'curl -s -o /dev/null -w %{http_code} localhost:8000'
+          "the other job serves on port 8000 with $served"
+          if ($served -ne '200') { throw 'the other job does not serve' }
+
+          $check = @'
+          reach() { if timeout 5 bash -c "</dev/tcp/$2/$3" 2>/dev/null; then echo "reached $1"; else echo "kept from $1"; fi; }
+          if getent hosts github.com >/dev/null; then echo "reached dns"; else echo "kept from dns"; fi
+          if curl -sS -m 10 -o /dev/null https://github.com; then echo "reached the internet"; else echo "kept from the internet"; fi
+          reach "this host on the switch" 192.168.77.1 8080
+          reach "this host on its network" LAN 8080
+          reach "the metadata" 169.254.169.254 80
+          reach "another job" 192.168.77.20 8000
+          ip neigh show 192.168.77.20 >&2
+          '@
+          [IO.File]::WriteAllText("$pwd\fence-check.sh", $check.Replace("`r", '').Replace('LAN', $lan))
+
+          # First with ALLOW_LOCAL, to show the way is there, then fenced.
+          $env:ALLOW_LOCAL = "192.168.77.1, $lan, 169.254.169.254, 192.168.77.20"
+          $started = Get-Date
+          $open = & "$env:RUNNER_TEMP\testpilot.exe" try "$env:RUNNER_TEMP\pool.env" 'bash fence-check.sh'
+          "with ALLOW_LOCAL, in $([int]((Get-Date) - $started).TotalSeconds) seconds"
+          $open
+          Remove-Item Env:ALLOW_LOCAL
+          $started = Get-Date
+          $fenced = & "$env:RUNNER_TEMP\testpilot.exe" try "$env:RUNNER_TEMP\pool.env" 'bash fence-check.sh'
+          "fenced, in $([int]((Get-Date) - $started).TotalSeconds) seconds"
+          $fenced
+
+          Get-VM | Stop-VM -TurnOff -Force -Passthru | Remove-VM -Force
+          Stop-Job $listener
+          Remove-NetFirewallRule -DisplayName testpilot-fence-check
+          if ($open -notcontains 'reached this host on the switch') { throw 'with ALLOW_LOCAL the job did not reach this host' }
+          $want = 'reached dns', 'reached the internet', 'kept from this host on the switch', 'kept from this host on its network', 'kept from the metadata', 'kept from another job'
+          if (($fenced -join "`n") -ne ($want -join "`n")) { throw 'the fence did not hold' }
+          'the job reached the internet and DNS, and nothing else'
