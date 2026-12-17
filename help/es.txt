@@ -1192,7 +1192,7 @@ código antes de aprobar una ejecución.
 Quien esté en el grupo docker controla todo el anfitrión. Docker sin
 root lo evita.
 
-== 3c95f48c split
+== 2221a36d split
 Una suite de tests lenta va más rápido en varias máquinas a la vez.
 testpilot split le da a cada máquina su parte de los tests, para que
 todas terminen casi al mismo tiempo.
@@ -1216,6 +1216,9 @@ test, lo que acepte tu herramienta de tests.
     find src -name '*.test.ts' | testpilot split 2/4 npx vitest run
 
 Los nombres van al final, o donde escribas {}. Sin comando, se imprimen.
+
+En PowerShell, escribe '{}' con sus comillas. Si los nombres tienen letras
+como é, usa pwsh, porque el Windows PowerShell más antiguo las pierde.
 
 GitLab cuenta las partes por ti, con parallel: 4 en la tarea.
 

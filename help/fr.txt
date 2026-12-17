@@ -1221,7 +1221,7 @@ avant d'approuver une exécution.
 Toute personne du groupe docker contrôle tout l'hôte. Docker sans root
 l'évite.
 
-== 3c95f48c split
+== 2221a36d split
 Une suite de tests lente va plus vite sur plusieurs machines à la fois.
 testpilot split donne à chaque machine sa part des tests, pour que
 toutes finissent à peu près en même temps.
@@ -1246,6 +1246,9 @@ selon ce que prend votre outil de test.
 
 Les noms vont à la fin, ou là où vous écrivez {}. Sans commande, ils
 sont affichés.
+
+Dans PowerShell, écrivez '{}' avec ses guillemets. Si des noms ont des
+lettres comme é, utilisez pwsh, car l'ancien Windows PowerShell les perd.
 
 GitLab compte les parts pour vous, avec parallel: 4 dans le job.
 

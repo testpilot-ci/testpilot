@@ -1183,7 +1183,7 @@ antes de aprovar uma execução.
 Qualquer pessoa no grupo docker controla o host inteiro. O Docker
 rootless evita isso.
 
-== 3c95f48c split
+== 2221a36d split
 Uma suíte de testes lenta fica mais rápida em várias máquinas ao mesmo
 tempo. O testpilot split dá a cada máquina a sua parte dos testes, para
 que todas terminem quase juntas.
@@ -1208,6 +1208,9 @@ um teste, o que a sua ferramenta de testes aceitar.
 
 Os nomes vão no fim, ou onde você escrever {}. Sem comando, eles são
 impressos.
+
+No PowerShell, escreva '{}' com as aspas. Se os nomes tiverem letras como
+é, use o pwsh, pois o Windows PowerShell mais antigo as perde.
 
 O GitLab conta as partes para você, com parallel: 4 no job.
 

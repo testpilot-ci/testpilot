@@ -23,6 +23,9 @@ whatever your test tool takes.
 The names go at the end, or where you write {}. With no command they are
 printed.
 
+In PowerShell, write '{}' with its quotes. If names have letters such as é,
+use pwsh, as the older Windows PowerShell loses them.
+
 GitLab counts the parts for you, with parallel: 4 in the job.
 
     go list ./... | testpilot split $CI_NODE_INDEX/$CI_NODE_TOTAL go test
