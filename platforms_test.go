@@ -190,7 +190,7 @@ func TestStartBitbucketOnWindows(t *testing.T) {
 	in.Close()
 	err := cmd.Wait()
 	got := said()
-	if missing := inOrder(got, "] Runner version: 8.0.0\nCurrent runner version: '8.0.0'\n", "stepUuid={s-1}}\nListening for Jobs\n::testpilot:: RUN_ID=p-p\n::testpilot:: JOB=s-1\nRunning job: s-1\n",
+	if missing := inOrder(got, "] Runner version: 8.0.0\nCurrent runner version: '8.0.0'\n", "ONLINE\".\nListening for Jobs\n", "stepUuid={s-1}}\n::testpilot:: RUN_ID=p-p\n::testpilot:: JOB=s-1\nRunning job: s-1\n",
 		"] Updating step progress to BUILDING.\n::testpilot:: REPOSITORY=acme/api\n", "\nJob completed with result: Succeeded\n"); err != nil || missing != "" || strings.Contains(got, "s-2") {
 		t.Errorf("it gave %v, and did not say %q, or took a second step\n%s", err, missing, got)
 	}
