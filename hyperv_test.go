@@ -51,8 +51,15 @@ function Set-VM {
   said "set $Name to $ProcessorCount cores"
 }
 function Set-VMFirmware { [CmdletBinding()] param($VMName, $EnableSecureBoot) }
+function Get-NetIPAddress { $env:HOSTIPS -split ' ' | ForEach-Object { [pscustomobject]@{ IPAddress = $_ } } }
+function Add-VMNetworkAdapterExtendedAcl {
+  [CmdletBinding()] param($VMName, $Action, $Direction, $RemoteIPAddress, $LocalPort, $RemotePort, $Protocol, $Weight, $Stateful, $IdleSessionTimeout)
+  $null = Get-VM $VMName
+  said "acl $Weight $Action $Direction $(if ($RemoteIPAddress) { $RemoteIPAddress } else { 'any' }) $Protocol $LocalPort $RemotePort $(if ($Stateful) { 'stateful' })".Trim()
+}
 function Start-VM {
   [CmdletBinding()] param($Name)
+  said "start $Name"
   $v = Get-VM $Name
   $v.State = if ($env:DIES) { 'Off' } else { 'Running' }
   save $v
@@ -124,7 +131,7 @@ func (h *hyperv) cmd(env []string, args ...string) *exec.Cmd {
 	cmd.Dir = h.dir
 	cmd.Env = append(append(os.Environ(), "PATH="+filepath.Join(h.dir, "bin")+string(os.PathListSeparator)+os.Getenv("PATH"),
 		"HV="+h.dir, "TEMP="+filepath.Join(h.dir, "temp"), "HOME="+filepath.Join(h.dir, "home"), "IMAGE="+h.image,
-		"SSH_KEY=key", "POOL=linux", "TESTPILOT_SLOT=0", "TESTPILOT_KEY=k", "CPUS=2", "MEMORY_MB=1024"), env...)
+		"SSH_KEY=key", "HOSTIPS=127.0.0.1 ::1 192.168.77.1 fe80::1%12 203.0.113.7", "POOL=linux", "TESTPILOT_SLOT=0", "TESTPILOT_KEY=k", "CPUS=2", "MEMORY_MB=1024"), env...)
 	return cmd
 }
 
@@ -379,4 +386,38 @@ func (c *counter) Write(b []byte) (int, error) {
 		c.tail = c.tail[len(c.tail)-4096:]
 	}
 	return len(b), nil
+}
+
+// Each machine is fenced before it starts. It may reach the internet, DNS
+// and DHCP anywhere, and what ALLOW_LOCAL names, but no private or link-local
+// address and none of this host's, and only this host may reach its sshd.
+func TestHypervFence(t *testing.T) {
+	h := newHyperV(t)
+	if out, code := h.run([]string{"TESTPILOT_NAME=srv-a.linux-0-fence0", "ALLOW_LOCAL=192.168.1.5, 10.9.0.0/16"}, ""); code != 0 {
+		t.Fatalf("the job gave %d and %s", code, out)
+	}
+	var acl []string
+	for _, l := range strings.Split(h.said(), "\n") {
+		if strings.HasPrefix(l, "acl ") || strings.HasPrefix(l, "start ") {
+			acl = append(acl, l)
+		}
+	}
+	want := []string{
+		"acl 100 Allow Inbound 192.168.77.1 TCP 22  stateful",
+		"acl 100 Allow Inbound fe80::1 TCP 22  stateful",
+		"acl 100 Allow Inbound 203.0.113.7 TCP 22  stateful",
+		"acl 100 Allow Outbound any TCP  53 stateful",
+		"acl 100 Allow Outbound any UDP  53 stateful",
+		"acl 100 Allow Outbound any UDP  67",
+		"acl 100 Allow Inbound any UDP 68",
+		"acl 90 Allow Outbound 192.168.1.5    stateful",
+		"acl 90 Allow Outbound 10.9.0.0/16    stateful",
+	}
+	for _, a := range []string{"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "169.254.0.0/16", "fc00::/7", "fe80::/10", "192.168.77.1", "fe80::1", "203.0.113.7"} {
+		want = append(want, "acl 10 Deny Inbound "+a, "acl 10 Deny Outbound "+a)
+	}
+	want = append(want, "start srv-a.linux-0-fence0")
+	if strings.Join(acl, "\n") != strings.Join(want, "\n") {
+		t.Errorf("the machine got\n%s\nwant\n%s", strings.Join(acl, "\n"), strings.Join(want, "\n"))
+	}
 }

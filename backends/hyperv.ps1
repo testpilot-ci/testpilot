@@ -3,8 +3,9 @@
 # the other virtual machine backends.
 # Settings are IMAGE, CPUS (4), MEMORY_MB (8192), which Testpilot works out
 # from MEMORY, SWITCH (Default Switch), SECURE_BOOT (on), SSH_KEY, GUEST_USER
-# (runner), GUEST_CMD (start-runner) and KEEP_FAILED, how many machines with
-# failed jobs to keep.
+# (runner), GUEST_CMD (start-runner), KEEP_FAILED, how many machines with
+# failed jobs to keep, and ALLOW_LOCAL, addresses on the local network that
+# jobs may reach.
 $ErrorActionPreference = 'Stop'
 $word = $args[0]
 if ($word -and $word -notin 'try', 'open') { [Console]::Error.WriteLine("hyperv.ps1 has no $word"); exit 125 }
@@ -71,6 +72,34 @@ function quoted($s) {
   $s
 }
 
+# A job is untried code, so each machine gets rules of its own in Hyper-V,
+# which go with it, that keep it to the internet. It may ask any server for
+# DNS and get an address by DHCP, but reaches no other address on the local
+# network, link-local ones such as a cloud's metadata at 169.254.169.254, this
+# host, or another machine. Only this host may reach its sshd. ALLOW_LOCAL
+# names addresses or networks it may reach after all, such as a git service.
+# The rules that weigh more come first, and what none of them matches passes.
+function fence($vm) {
+  $private = '10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '100.64.0.0/10', '169.254.0.0/16', 'fc00::/7', 'fe80::/10'
+  $hostIPs = @(Get-NetIPAddress | ForEach-Object { $_.IPAddress -replace '%.*$', '' } | Where-Object { $_ -notmatch '^(127\.|::1$)' })
+  foreach ($a in $hostIPs) {
+    Add-VMNetworkAdapterExtendedAcl -VMName $vm -Action Allow -Direction Inbound -RemoteIPAddress $a -LocalPort 22 -Protocol TCP -Weight 100 -Stateful $true -IdleSessionTimeout 3600
+  }
+  foreach ($protocol in 'TCP', 'UDP') {
+    Add-VMNetworkAdapterExtendedAcl -VMName $vm -Action Allow -Direction Outbound -RemotePort 53 -Protocol $protocol -Weight 100 -Stateful $true -IdleSessionTimeout 3600
+  }
+  Add-VMNetworkAdapterExtendedAcl -VMName $vm -Action Allow -Direction Outbound -RemotePort 67 -Protocol UDP -Weight 100
+  Add-VMNetworkAdapterExtendedAcl -VMName $vm -Action Allow -Direction Inbound -LocalPort 68 -Protocol UDP -Weight 100
+  foreach ($a in (setting ALLOW_LOCAL '') -split '[,\s]+' | Where-Object { $_ }) {
+    Add-VMNetworkAdapterExtendedAcl -VMName $vm -Action Allow -Direction Outbound -RemoteIPAddress $a -Weight 90 -Stateful $true -IdleSessionTimeout 3600
+  }
+  foreach ($a in $private + $hostIPs) {
+    foreach ($direction in 'Inbound', 'Outbound') {
+      Add-VMNetworkAdapterExtendedAcl -VMName $vm -Action Deny -Direction $direction -RemoteIPAddress $a -Weight 10
+    }
+  }
+}
+
 # A program on Windows gets its words on one line, each in quotes where it
 # holds a space or a quote.
 function argument($s) {
@@ -105,6 +134,7 @@ try {
   New-VM -Name $vm -Generation 2 -VHDPath $vhd -SwitchName (setting SWITCH 'Default Switch') -MemoryStartupBytes ([int64](setting MEMORY_MB 8192) * 1MB) | Out-Null
   Set-VM -Name $vm -ProcessorCount (setting CPUS 4) -AutomaticCheckpointsEnabled $false -Notes (mark)
   if ((setting SECURE_BOOT on) -eq 'off') { Set-VMFirmware -VMName $vm -EnableSecureBoot Off }
+  fence $vm
   Start-VM -Name $vm
 
   # Wait for an address and for sshd, then run one job.
