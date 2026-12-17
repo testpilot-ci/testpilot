@@ -45,6 +45,9 @@ Windows machines
     3. Install what your jobs need, and shut it down.
     4. Set IMAGE to the file.
 
+For GitLab or Bitbucket, run setup-gitlab.ps1 or setup-bitbucket.ps1
+after step 2, as testpilot help services shows.
+
 If you have no key yet, make one.
 
     ssh-keygen -t ed25519 -N '' -f vm_key

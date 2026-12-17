@@ -10,6 +10,10 @@ and set SERVICE to one of these scripts.
 The host needs curl, and jq for all but http.sh. Settings that start
 with SERVICE_ are kept from your jobs.
 
+On a Windows host, use the script of the same name that ends in .ps1,
+such as C:\testpilot\services\gitlab.ps1. It needs nothing more than
+the PowerShell that Windows has.
+
 GitLab
 
 Create a GitLab access token with the create_runner and manage_runner
@@ -91,7 +95,8 @@ Labels hold only lowercase letters, digits and dots, so My_Pool becomes
 my.pool, and names that differ only in other characters become one.
 Bitbucket adds self.hosted, and reserves labels starting with linux,
 macos, windows, bitbucket or atlassian. Testpilot leaves those out, even
-a pool's or host's name. Every machine gets linux.shell instead.
+a pool's or host's name. Every machine gets linux.shell instead, or
+windows or macos where the pool's LABELS has that word.
 
 A runner takes ten labels of your own. Labels and the runner's name,
 which is the host, pool, slot and six more, are 50 characters at most.
@@ -137,8 +142,7 @@ remove names up to twenty runners a host left, and counts the rest.
 What Bitbucket does not support
 
 Steps run right on the machine, so image in a step does nothing, and
-pipes and services are not supported. The machines must run Linux.
-Bitbucket Data Center has no Pipelines, so it is not supported.
+pipes and services are not supported. Bitbucket Data Center has no Pipelines, so it is not supported.
 
 testpilot status and the logs show a step's ID as the job, and the
 repository only once cloned. Testpilot cannot see how long a step
@@ -175,6 +179,39 @@ pool.
 Jobs run right on the machine, without containers. Forgejo does not
 name the job or say whether it passed, so testpilot status and the logs
 leave those blank, and KEEP_FAILED does nothing.
+
+Windows and macOS machines
+
+GitLab jobs and Bitbucket steps run on Windows and macOS machines too.
+For Windows, run the script for the service in the guest after
+setup-windows.ps1, in PowerShell as administrator, as testpilot help
+images shows.
+
+    powershell -ExecutionPolicy Bypass -File setup-gitlab.ps1
+    powershell -ExecutionPolicy Bypass -File setup-bitbucket.ps1
+
+Then the pool runs the script that it put there.
+
+    GUEST_CMD="powershell -NoProfile -ExecutionPolicy Bypass -File C:/testpilot/start-gitlab.ps1"
+    GUEST_CMD="powershell -NoProfile -ExecutionPolicy Bypass -File C:/testpilot/start-bitbucket.ps1"
+
+For macOS, give build-tart.sh the script for the service, and set
+GUEST_CMD as on Linux.
+
+    images/build-tart.sh /usr/local/etc/testpilot/vm_key testpilot-macos-gitlab images/guest/setup-gitlab.sh
+
+GitLab runs a job's script in PowerShell 7 on Windows, as its shell
+executor does there, and in bash on macOS. Bitbucket runs a step in
+Windows PowerShell or in bash. Keep windows or macos in the pool's
+LABELS, as the pools in deploy/pools have, and ask for it.
+
+    - step:
+        runs-on: [self.hosted, windows]
+
+Neither service runs a job's image or services there, nor Bitbucket's
+pipes, as their own runners run each job right on the machine. Forgejo
+supports its runner on Linux alone, so Forgejo jobs run on Linux
+machines.
 
 A service on your local network
 
