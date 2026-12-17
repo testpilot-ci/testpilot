@@ -11,7 +11,20 @@ permissions:
 jobs:
   job:
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
+    # What the steps after the first job share. The guest has one fixed
+    # address, so its machines run one at a time.
+    env:
+      IMAGE: C:\hv\base.vhdx
+      SWITCH: testpilot
+      SECURE_BOOT: 'off'
+      CPUS: '2'
+      MEMORY_MB: '2048'
+      SSH_KEY: C:\hv\key
+      LOG_DIR: C:\hv-logs
+      POOL: ci
+      TESTPILOT_SLOT: '0'
+      TESTPILOT_KEY: testpilot-jit-config
     steps:
       - uses: actions/checkout@v7
 
@@ -120,3 +133,92 @@ jobs:
           if (Get-VM) { throw 'a machine was left behind' }
           if (Test-Path "$env:TEMP\ci-hyperv-0-abc.vhdx") { throw 'a disk was left behind' }
           'the job ran and was cleaned up'
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          check-latest: true
+
+      - name: Try a command with testpilot try
+        shell: bash
+        run: |
+          go build -o "$RUNNER_TEMP/testpilot.exe" .
+          cat > "$RUNNER_TEMP/pool.env" <<EOF
+          POOL=ci
+          BACKEND=$GITHUB_WORKSPACE\backends\hyperv.ps1
+          IMAGE=C:\hv\base.vhdx
+          SWITCH=testpilot
+          SECURE_BOOT=off
+          CPUS=2
+          MEMORY=2GB
+          SSH_KEY=C:\hv\key
+          JOB_TIMEOUT=10m
+          EOF
+          # The folder's files reach the machine, quotes reach its shell,
+          # and the command's status comes back.
+          rc=0
+          out=$("$RUNNER_TEMP/testpilot.exe" try "$RUNNER_TEMP/pool.env" 'head -n 1 go.mod && echo "two  spaces" && exit 7') || rc=$?
+          echo "$out"
+          [ "$rc" = 7 ] || { echo "testpilot try exited with $rc"; exit 1; }
+          [ "$out" = "$(printf 'module testpilot\ntwo  spaces')" ]
+          [ -z "$(powershell.exe -NoProfile -Command 'Get-VM')" ] || { echo 'a machine was left behind'; exit 1; }
+
+      - name: Keep the machines of failed jobs, and open one
+        shell: bash
+        env:
+          KEEP_FAILED: '2'
+        run: |
+          backend() { powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File backends/hyperv.ps1 "$@"; }
+          # The job leaves a file, and fails in the words a runner uses.
+          export GUEST_CMD='touch left-by-the-job; echo Job test completed with result: Failed'
+          fail() {
+            out=$(TESTPILOT_NAME=ci-0-$1 backend 2>&1)
+            echo "$out"
+            grep -q '::testpilot:: KEPT=yes' <<<"$out"
+          }
+          kept() { ls /c/hv-logs/kept/ci | xargs; }
+          fail faila
+          fail failb
+          [ "$(kept)" = "ci-0-faila.base ci-0-faila.vhdx ci-0-failb.base ci-0-failb.vhdx" ]
+          [ -z "$(powershell.exe -NoProfile -Command 'Get-VM')" ]
+
+          # A shell in a copy of it finds the files as the job left them.
+          out=$(echo 'test -e left-by-the-job && echo found what the job left' | TESTPILOT_NAME=ci-0-faila backend open 2>&1)
+          echo "$out"
+          grep -q 'found what the job left' <<<"$out"
+
+          # A third drops the oldest.
+          fail failc
+          [ "$(kept)" = "ci-0-failb.base ci-0-failb.vhdx ci-0-failc.base ci-0-failc.vhdx" ]
+          rc=0
+          TESTPILOT_NAME=ci-0-faila backend open </dev/null || rc=$?
+          [ "$rc" = 125 ]
+          [ -z "$(powershell.exe -NoProfile -Command 'Get-VM')" ]
+
+      - name: Kill a pool, and see the next start sweep
+        shell: powershell
+        env:
+          GUEST_CMD: sleep 600
+        run: |
+          $ErrorActionPreference = 'Continue'
+          # Testpilot kills a backend on Windows with all it started.
+          $env:TESTPILOT_NAME = 'ci-3-killed'
+          $p = Start-Process powershell.exe -ArgumentList '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', 'backends\hyperv.ps1' -PassThru -NoNewWindow
+          $deadline = (Get-Date).AddMinutes(5)
+          while ((Get-VM ci-3-killed -ErrorAction SilentlyContinue).State -ne 'Running' -and (Get-Date) -lt $deadline) { Start-Sleep 2 }
+          Start-Sleep 30
+          taskkill /T /F /PID $p.Id | Out-Null
+          Start-Sleep 2
+          if (-not (Get-VM ci-3-killed -ErrorAction SilentlyContinue)) { throw 'the killed backend left no machine to sweep' }
+
+          $env:TESTPILOT_NAME = 'ci-0-sweeps'
+          $env:TESTPILOT_SWEEP = 'yes'
+          $env:GUEST_CMD = 'cat'
+          $out = powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File backends\hyperv.ps1 2>&1 | Out-String
+          $code = $LASTEXITCODE
+          $out
+          if ($code -ne 0) { throw "hyperv.ps1 exited with $code" }
+          if ($out -notmatch 'removed the machine ci-3-killed, which an earlier run of this pool left behind') { throw 'the pool did not say it swept' }
+          if (Get-VM) { throw 'a machine was left behind' }
+          if (Test-Path "$env:TEMP\ci-3-killed.vhdx") { throw 'a disk was left behind' }
+          'the machine of a killed pool was swept'
