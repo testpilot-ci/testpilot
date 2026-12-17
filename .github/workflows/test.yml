@@ -111,3 +111,24 @@ jobs:
           [ "$(docker ps -a --format '{{.Names}}' | sort | xargs)" = "alive elsewhere opened vm web zero" ]
           out=$(TESTPILOT_SWEEP=yes backends/docker.sh)
           [ "$(grep -c removed <<<"$out")" = 0 ]
+  podman:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          check-latest: true
+      - name: Give the runner's user what podman.sh needs
+        run: |
+          sudo apt-get install -y -qq podman passt uidmap catatonit
+          id=$(id -u)
+          sudo mkdir -p /etc/systemd/system/user@$id.service.d
+          sudo cp deploy/delegate.conf /etc/systemd/system/user@$id.service.d/
+          sudo systemctl daemon-reload
+          sudo loginctl enable-linger "$USER"
+          sudo systemctl restart user@$id.service
+          XDG_RUNTIME_DIR=/run/user/$id podman info --format '{{.Version.Version}} {{.Host.CgroupsVersion}} {{.Host.CgroupManager}} {{.Host.CgroupControllers}}'
+      - name: Run podman.sh with a real Podman
+        run: XDG_RUNTIME_DIR=/run/user/$(id -u) TESTPILOT_PODMAN=yes go test -count=1 -run TestPodman -v .
