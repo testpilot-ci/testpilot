@@ -71,6 +71,13 @@ function quoted($s) {
   $s
 }
 
+# A program on Windows gets its words on one line, each in quotes where it
+# holds a space or a quote.
+function argument($s) {
+  if ($s -and $s -notmatch '[\s"]') { return $s }
+  '"' + ($s -replace '(\\*)"', '$1$1\"' -replace '(\\+)$', '$1$1') + '"'
+}
+
 try {
   if (-not $image) { throw 'set IMAGE to a .vhdx runner image' }
   if ($word) {
@@ -139,13 +146,30 @@ try {
     exit $LASTEXITCODE
   }
 
-  # To know whether the job failed, the backend reads what it prints.
-  $failed = $false
-  $env:TESTPILOT_KEY | & $sshExe @ssh "$user@$ip" $guestCmd | ForEach-Object {
-    [Console]::Out.WriteLine($_)
-    if ($_ -like '*completed with result: Failed*') { $failed = $true }
+  # To know whether the job failed, the backend reads what it prints. It
+  # takes it in pieces, as a job could print a line that fills the memory,
+  # and passes it on as it came.
+  $p = New-Object Diagnostics.Process
+  $p.StartInfo.FileName = $sshExe
+  $p.StartInfo.Arguments = (@($ssh) + "$user@$ip" + $guestCmd | ForEach-Object { argument $_ }) -join ' '
+  $p.StartInfo.UseShellExecute = $false
+  $p.StartInfo.RedirectStandardInput = $true
+  $p.StartInfo.RedirectStandardOutput = $true
+  [void]$p.Start()
+  # A guest command that has ended takes no input, which is no fault here.
+  try { $p.StandardInput.Write($env:TESTPILOT_KEY + [Environment]::NewLine); $p.StandardInput.Close() } catch { }
+  $from, $to = $p.StandardOutput.BaseStream, [Console]::OpenStandardOutput()
+  $piece, $last, $failed = (New-Object byte[] 4096), '', $false
+  while (($n = $from.Read($piece, 0, $piece.Length)) -gt 0) {
+    $to.Write($piece, 0, $n)
+    $to.Flush()
+    # The words may be split between two pieces.
+    $text = $last + [Text.Encoding]::ASCII.GetString($piece, 0, $n)
+    if ($text.Contains('completed with result: Failed')) { $failed = $true }
+    $last = $text.Substring([Math]::Max(0, $text.Length - 32))
   }
-  $code = $LASTEXITCODE
+  $p.WaitForExit()
+  $code = $p.ExitCode
   # The job failed. Keep its disk, and drop the oldest.
   if ($failed) {
     # Windows has no sync.

@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -84,7 +85,10 @@ case "$*" in
   'exit 0') cat > /dev/null ;;
   sync) ;;
   '') [ -n "$t" ] && echo "a shell" ;;
-  start-runner) read -r key; echo "the runner got $key"; echo "Job test completed with result: ${RESULT:-Succeeded}" ;;
+  start-runner) read -r key; echo "the runner got $key"
+    [ -z "$LONG" ] || { head -c "$LONG" /dev/zero | tr '\0' a; echo; }
+    echo "Job test completed with result: ${RESULT:-Succeeded}" ;;
+  say\ *) echo "$*" ;;
   *) exec bash -c "$*" ;;
 esac
 `
@@ -114,13 +118,19 @@ func newHyperV(t *testing.T) *hyperv {
 	return h
 }
 
-// run runs hyperv.ps1, and returns what it printed and its exit status.
-func (h *hyperv) run(env []string, stdin string, args ...string) (string, int) {
+// cmd is hyperv.ps1, to be run.
+func (h *hyperv) cmd(env []string, args ...string) *exec.Cmd {
 	cmd := exec.Command(h.ps, append([]string{"-NoProfile", "-NonInteractive", "-File", filepath.Join(h.dir, "fake.ps1")}, args...)...)
 	cmd.Dir = h.dir
 	cmd.Env = append(append(os.Environ(), "PATH="+filepath.Join(h.dir, "bin")+string(os.PathListSeparator)+os.Getenv("PATH"),
 		"HV="+h.dir, "TEMP="+filepath.Join(h.dir, "temp"), "HOME="+filepath.Join(h.dir, "home"), "IMAGE="+h.image,
 		"SSH_KEY=key", "POOL=linux", "TESTPILOT_SLOT=0", "TESTPILOT_KEY=k", "CPUS=2", "MEMORY_MB=1024"), env...)
+	return cmd
+}
+
+// run runs hyperv.ps1, and returns what it printed and its exit status.
+func (h *hyperv) run(env []string, stdin string, args ...string) (string, int) {
+	cmd := h.cmd(env, args...)
 	cmd.Stdin = strings.NewReader(stdin)
 	out, _ := cmd.CombinedOutput()
 	return string(out), cmd.ProcessState.ExitCode()
@@ -325,4 +335,48 @@ func TestHypervKeeps(t *testing.T) {
 	if out, code := h.run([]string{"TESTPILOT_NAME=srv-a.linux-0-fail05"}, "", "open"); code != 125 || !strings.Contains(out, "IMAGE has been rebuilt since") || h.there() != "" {
 		t.Errorf("open of one older than IMAGE gave %d and %s", code, out)
 	}
+}
+
+// With KEEP_FAILED the backend reads what a job prints, and does so in
+// pieces, so a line of a hundred megabytes takes no more of its memory than
+// a short one. It passes the output on whole, and a command with spaces and
+// quotes reaches the guest as it was.
+func TestHypervKeepsLongLines(t *testing.T) {
+	h := newHyperV(t)
+	peak := func(env ...string) (int64, int64, string) {
+		cmd := h.cmd(append([]string{"KEEP_FAILED=1", "RESULT=Failed"}, env...))
+		var out counter
+		var errs strings.Builder
+		cmd.Stdout, cmd.Stderr = &out, &errs
+		if err := cmd.Run(); err != nil {
+			t.Fatalf("the backend failed, %v, %s", err, errs.String())
+		}
+		return cmd.ProcessState.SysUsage().(*syscall.Rusage).Maxrss, out.n, string(out.tail)
+	}
+	short, _, _ := peak("TESTPILOT_NAME=srv-a.linux-0-short0")
+	long, n, tail := peak("TESTPILOT_NAME=srv-a.linux-0-long00", "LONG=100000000")
+	if n < 100000000 || !strings.Contains(tail, "Job test completed with result: Failed\n::testpilot:: KEPT=yes") {
+		t.Errorf("it printed %d bytes, ending %q", n, tail)
+	}
+	if long > short+64<<10 {
+		t.Errorf("a long line took %d KB at most, and a short one %d KB", long, short)
+	}
+	if out, code := h.run([]string{"TESTPILOT_NAME=srv-a.linux-0-say000", "KEEP_FAILED=1", `GUEST_CMD=say "two  spaces" back\slash`}, ""); code != 0 || !strings.Contains(out, `say "two  spaces" back\slash`) {
+		t.Errorf("the command gave %d and %s", code, out)
+	}
+}
+
+// counter counts what is written, and keeps the end of it.
+type counter struct {
+	n    int64
+	tail []byte
+}
+
+func (c *counter) Write(b []byte) (int, error) {
+	c.n += int64(len(b))
+	c.tail = append(c.tail, b...)
+	if len(c.tail) > 4096 {
+		c.tail = c.tail[len(c.tail)-4096:]
+	}
+	return len(b), nil
 }
