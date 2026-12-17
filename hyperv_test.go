@@ -75,13 +75,13 @@ function Remove-VM {
 }
 `
 
-// fakeGuest is ssh to a guest. A probe that ssh is not told to keep from
-// standard input reads it, as ssh would. The runner prints the configuration
+// fakeGuest is ssh to a guest. A probe reads its standard input, as ssh
+// would. The runner prints the configuration
 // it got and how its job went, and any other command runs here.
 const fakeGuest = `#!/usr/bin/env bash
-while [ $# -gt 0 ]; do case $1 in -n) n=yes ;; -t) t=yes ;; *@*) shift; break ;; esac; shift; done
+while [ $# -gt 0 ]; do case $1 in -t) t=yes ;; *@*) shift; break ;; esac; shift; done
 case "$*" in
-  'exit 0') [ -n "$n" ] || cat > /dev/null ;;
+  'exit 0') cat > /dev/null ;;
   sync) ;;
   '') [ -n "$t" ] && echo "a shell" ;;
   start-runner) read -r key; echo "the runner got $key"; echo "Job test completed with result: ${RESULT:-Succeeded}" ;;

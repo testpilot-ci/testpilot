@@ -110,10 +110,11 @@ try {
     if ((Get-VM -Name $vm).State -eq 'Off') { throw 'the VM exited while booting' }
     $ip = (Get-VMNetworkAdapter -VMName $vm).IPAddresses | Where-Object { $_ -match '^\d+\.\d+\.\d+\.\d+$' } | Select-Object -First 1
     # Windows PowerShell stops on any line ssh prints to stderr while the
-    # guest is still booting, unless told to carry on. -n keeps ssh from
-    # reading standard input, which is for what runs after.
+    # guest is still booting, unless told to carry on. It is given
+    # standard input of its own, which keeps it from reading the backend's,
+    # as that is for what runs after.
     $up = $false
-    if ($ip) { & { $ErrorActionPreference = 'Continue'; ssh -n @ssh "$user@$ip" exit 0 2>$null }; $up = $LASTEXITCODE -eq 0 }
+    if ($ip) { & { $ErrorActionPreference = 'Continue'; '' | ssh @ssh "$user@$ip" exit 0 2>$null }; $up = $LASTEXITCODE -eq 0 }
     if ($up) { break }
     Start-Sleep 1
   }
@@ -144,7 +145,7 @@ try {
   # The job failed. Keep its disk, and drop the oldest.
   if ($failed) {
     # Windows has no sync.
-    & { $ErrorActionPreference = 'Continue'; ssh -n @ssh "$user@$ip" sync 2>$null }
+    & { $ErrorActionPreference = 'Continue'; '' | ssh @ssh "$user@$ip" sync 2>$null }
     Stop-VM -Name $vm -TurnOff -Force
     Remove-VM -Name $vm -Force
     New-Item -ItemType Directory -Force $kept | Out-Null
