@@ -4,6 +4,10 @@ name: cloud-sign
 # Testpilot's own. The owner starts it with an annotated tag cloud-vVERSION
 # whose message is the sha256 of the checksums.txt that was handed over,
 # and approves it twice. Nothing is signed that does not match that sum.
+# A line of the message that is "The Windows programs of cloud-vVERSION
+# have no Authenticode signature." leaves those two unsigned, and the
+# signed sums then list windows-unsigned.txt, which says so. Without it
+# they are signed, or the run fails.
 #
 # The signed programs and their signed sums go to a draft release, which
 # only those who may write here can see. No artifact is made, since anyone
@@ -29,6 +33,7 @@ jobs:
     # for approval changes nothing in it.
     outputs:
       sum: ${{ steps.draft.outputs.sum }}
+      windows: ${{ steps.draft.outputs.windows }}
     steps:
       # The owner compares this sum with the one his build printed before he
       # approves. The draft's notes name the tag it was made for, so a run
@@ -44,10 +49,15 @@ jobs:
         run: |
           ref=$(gh api "repos/$GH_REPO/git/ref/tags/$TAG" --jq '.object.type + " " + .object.sha')
           [ "${ref% *}" = tag ] || { echo "::error::$TAG is not an annotated tag, so it names no sum."; exit 1; }
-          sum=$(gh api "repos/$GH_REPO/git/tags/${ref#* }" --jq .message | tr -d '[:space:]')
+          message=$(gh api "repos/$GH_REPO/git/tags/${ref#* }" --jq .message)
+          line="The Windows programs of $TAG have no Authenticode signature."
+          rest=$(grep -vxF "$line" <<<"$message") || rest=
+          windows=signed
+          [ "$rest" = "$message" ] || windows=unsigned
+          sum=$(tr -d '[:space:]' <<<"$rest")
           [[ $sum =~ ^[0-9a-f]{64}$ ]] || { echo "::error::The message of $TAG is not one sha256."; exit 1; }
-          echo "$TAG names the checksums.txt whose sha256 is $sum"
-          echo "sum=$sum" >> "$GITHUB_OUTPUT"
+          echo "$TAG names the checksums.txt whose sha256 is $sum, and its Windows programs are to be $windows"
+          { echo "sum=$sum"; echo "windows=$windows"; } >> "$GITHUB_OUTPUT"
           made="Signed for the tag object ${ref#* }."
           # What stands under the name is counted, so that a lookup that
           # fails stops the run and never makes a second draft.
@@ -81,7 +91,12 @@ jobs:
           names: testpilot-cloud-windows-amd64.exe testpilot-cloud-windows-arm64.exe
           to: signed
           token: ${{ secrets.CLOUD_BUILDS_READ }}
+      - name: Say that they stay unsigned
+        if: needs.draft.outputs.windows == 'unsigned'
+        shell: bash
+        run: echo "The tag's message says that the Windows programs have no Authenticode signature, so they go in the draft as they were handed over, and the signed sums list windows-unsigned.txt." >> "$GITHUB_STEP_SUMMARY"
       - uses: ./.github/actions/sign-windows
+        if: needs.draft.outputs.windows != 'unsigned'
         with:
           folder: signed
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
@@ -170,6 +185,7 @@ jobs:
           SIGNED: |
             ${{ needs.windows.outputs.signed }}
             ${{ needs.macos.outputs.signed }}
+          WINDOWS: ${{ needs.draft.outputs.windows }}
         run: |
           mkdir signed
           gh release download "$TAG" -D signed -p 'testpilot-cloud-windows-*' -p 'testpilot-cloud-darwin-*'
@@ -181,6 +197,7 @@ jobs:
             [[ $want =~ ^[0-9a-f]{64}$ && $got = "$want" ]] || { echo "::error::$name in the draft is not the one that this run signed."; exit 1; }
             mv "$f" final/
           done
+          [ "$WINDOWS" != unsigned ] || echo "The Windows programs of $TAG have no Authenticode signature." > final/windows-unsigned.txt
           (cd final && sha256sum * > checksums.txt && cat checksums.txt)
       - uses: ./.github/actions/sign-sums
         with:

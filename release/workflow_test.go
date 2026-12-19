@@ -60,3 +60,17 @@ func TestSignWindowsPins(t *testing.T) {
 		}
 	}
 }
+
+// Only the tag's own line, as the draft job read it, keeps the Windows
+// programs from Azure. Any other output signs them, and so does an empty one.
+func TestCloudWindowsSkipsAzureOnlyByTheTag(t *testing.T) {
+	b, _ := os.ReadFile("../.github/workflows/cloud-sign.yml")
+	sign := string(b)
+	guarded := "      - uses: ./.github/actions/sign-windows\n        if: needs.draft.outputs.windows != 'unsigned'\n"
+	if strings.Count(sign, "./.github/actions/sign-windows") != 1 || !strings.Contains(sign, guarded) {
+		t.Error("cloud-sign.yml skips Windows signing by more than the tag's line")
+	}
+	if strings.Count(sign, "needs.draft.outputs.windows") != 3 || !strings.Contains(sign, "WINDOWS: ${{ needs.draft.outputs.windows }}\n") {
+		t.Error("cloud-sign.yml reads the tag's line elsewhere than in windows and publish")
+	}
+}

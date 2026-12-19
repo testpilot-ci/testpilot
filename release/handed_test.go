@@ -86,18 +86,26 @@ esac
 }
 
 // The draft job reads the tag once, and gives the sum in its message to the
-// jobs after it, and only one sum, of an annotated tag. It makes a draft
-// that names the tag, keeps one that names it and refuses any other
-// release of that name.
+// jobs after it, and only one sum, of an annotated tag. A line that is the
+// whole sentence below, with the tag's own name, leaves the Windows
+// programs unsigned, and nothing else does. It makes a draft that names
+// the tag, keeps one that names it and refuses any other release of that
+// name.
 func TestDraftReadsTheTag(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the fake gh is a shell script")
 	}
 	text := runOf(t, "../.github/workflows/cloud-sign.yml", "Make the draft")
 	sum := sumOf("sums")
+	line := "The Windows programs of cloud-v1.0.0 have no Authenticode signature."
 	for _, c := range []struct{ name, kind, message, says string }{
-		{"an annotated tag", "tag", sum, "sum=" + sum},
-		{"blank space around the sum", "tag", "\n  " + sum + "  \n", "sum=" + sum},
+		{"an annotated tag", "tag", sum, "sum=" + sum + "\nwindows=signed\n"},
+		{"the line for unsigned Windows programs", "tag", sum + "\n" + line, "sum=" + sum + "\nwindows=unsigned\n"},
+		{"the line first", "tag", line + "\n\n" + sum + "\n", "sum=" + sum + "\nwindows=unsigned\n"},
+		{"the line of another tag", "tag", sum + "\n" + strings.Replace(line, "v1.0.0", "v0.9.0", 1), "is not one sha256"},
+		{"the line inside a sentence", "tag", sum + "\nSo " + line, "is not one sha256"},
+		{"the line alone", "tag", line, "is not one sha256"},
+		{"blank space around the sum", "tag", "\n  " + sum + "  \n", "sum=" + sum + "\nwindows=signed\n"},
 		{"a lightweight tag", "commit", sum, "cloud-v1.0.0 is not an annotated tag"},
 		{"words after the sum", "tag", sum + " and more", "is not one sha256"},
 		{"two sums", "tag", sum + "\n" + sum, "is not one sha256"},
@@ -280,7 +288,7 @@ func TestPublishTakesWhatWasSigned(t *testing.T) {
 	for _, n := range names {
 		signed += sumOf("signed "+n) + "  " + n + "\n"
 	}
-	run := func(t *testing.T, signed string, change func(draft string)) (string, string, error) {
+	run := func(t *testing.T, signed string, change func(draft string), env ...string) (string, string, error) {
 		dir := t.TempDir()
 		draft := filepath.Join(dir, "draft")
 		os.MkdirAll(draft, 0o755)
@@ -295,13 +303,19 @@ func TestPublishTakesWhatWasSigned(t *testing.T) {
 			change(draft)
 		}
 		fakeGH(t, filepath.Join(dir, "bin"), "tag", "", dir, draft)
-		out, err := script(t, dir, filepath.Join(dir, "bin"), text, "GH_TOKEN=own", "TAG=cloud-v1.0.0", "SIGNED="+signed)
+		out, err := script(t, dir, filepath.Join(dir, "bin"), text, append([]string{"GH_TOKEN=own", "TAG=cloud-v1.0.0", "SIGNED=" + signed, "WINDOWS=signed"}, env...)...)
 		sums, _ := os.ReadFile(filepath.Join(dir, "final", "checksums.txt"))
 		return out, string(sums), err
 	}
 	out, sums, err := run(t, signed, nil)
 	if err != nil || strings.Count(sums, "\n") != 6 || !strings.Contains(sums, sumOf("signed testpilot-cloud-darwin-arm64")+"  testpilot-cloud-darwin-arm64\n") {
 		t.Errorf("what this run signed was not taken: %v %q\n%s", err, sums, out)
+	}
+	// A run whose tag left the Windows programs unsigned says so in a file
+	// that the sums, and so their signature, cover.
+	out, sums, err = run(t, signed, nil, "WINDOWS=unsigned")
+	if err != nil || strings.Count(sums, "\n") != 7 || !strings.Contains(sums, "  windows-unsigned.txt\n") {
+		t.Errorf("the sums do not say the Windows programs are unsigned: %v %q\n%s", err, sums, out)
 	}
 	for _, c := range []struct {
 		name   string
