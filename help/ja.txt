@@ -3,7 +3,7 @@ digits of the sha256 of the English it translates, then the topic. A
 section whose mark is not that of the English now is stale and is not
 shown.
 
-== 65fdc45e testpilot
+== 3d51a526 testpilot
 Testpilotは、お手持ちのコンピューターでCIのジョブを実行します。
 GitHubやGitLabなど、今お使いのCIと一緒に動き、ジョブごとに新しいマシンを用意
 します。
@@ -55,7 +55,6 @@ GitHubやGitLabなど、今お使いのCIと一緒に動き、ジョブごとに
     testpilot why [runner] [file...]   直近のジョブが失敗した理由を表示する
     testpilot open [runner] file...    残したマシンの中を調べる
     testpilot remove                 このホストからTestpilotを削除する
-    testpilot cloud ...              導入済みならTestpilot Cloudを実行する
     testpilot help topic             トピックの説明を読む
 
 設定
@@ -82,7 +81,6 @@ GitHubやGitLabなど、今お使いのCIと一緒に動き、ジョブごとに
     split      遅いテストを複数のマシンに分割する
     agents     AIエージェントに自分の作業をテストさせる
     badge      テストの結果を見せる
-    cloud      Testpilot Cloudで、ご自身のクラウドアカウントで実行する
     config     すべての設定
 
 この翻訳は私たちが行ったもので、ネイティブスピーカーによる確認は受けていませ
@@ -1919,28 +1917,3 @@ GitHubは、どのマシンで動いたかにかかわらず、すべてのジ�
 行を追加するため、Appはジョブの開始と終了をGitHubから私たちのサーバーに知ら
 せてもらいます。コードは見えません。
 
-== 82b845d7 cloud
-Testpilot Cloudは、別の有料のプログラムです。ご自身のGoogle、AWS、
-Azureのアカウントにある新しいマシンで、GitHub、GitLab、Codeberg、
-BitbucketのCIのジョブを実行します。公開リポジトリには無料です。
-
-このヘルプにあることに、Testpilot Cloudは必要ありません。無料のTestpilotは、
-あってもなくても同じように動き、インストールしてもここでは何も変わりません。
-
-入手するには
-
-ここからダウンロードし、ページの案内のとおり testpilot と同じ場所にインス
-トールします。
-
-    https://cloud.testpilot.ci
-
-testpilot cloud は、行の残りをTestpilot Cloudに渡します。そのため次のコマン
-ドで、セットアップ、ダッシュボード、スキャンなどを説明したTestpilot
-Cloud自身のヘルプが表示されます。
-
-    testpilot cloud help
-
-Testpilot Cloudがインストールされていないと、testpilot cloud は次のように表
-示します。
-
-    testpilot: testpilot cloud needs Testpilot Cloud, which is not on this computer. Get it at cloud.testpilot.ci

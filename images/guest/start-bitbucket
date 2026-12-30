@@ -139,8 +139,7 @@ online() { [ -n "$ready" ] || say "Listening for Jobs"; ready=yes; }
 
 # ended runs the hook that GitHub's runner runs as a job ends, where it is
 # given one, on the step's clone in the place of the job's workspace, as
-# Bitbucket's runner has no hook of its own. That is how Testpilot Cloud
-# scans a step on Linux and on a Mac alike. The runner is halted meanwhile,
+# Bitbucket's runner has no hook of its own. The runner is halted meanwhile,
 # and the hook's failure fails nothing.
 ended() {
   local hook=${ACTIONS_RUNNER_HOOK_JOB_COMPLETED:-} clone

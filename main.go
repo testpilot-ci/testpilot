@@ -95,8 +95,6 @@ func dispatch(cmd string, args []string) (known bool, err error) {
 		err = drainPool(args)
 	case "remove":
 		err = remove(args, os.Stdin, os.Stdout)
-	case "cloud":
-		err = cloud(args)
 	case "help", "-h", "--help":
 		err = help(args)
 	case "version", "--version":
@@ -370,16 +368,4 @@ func readSections(b []byte) map[string]helpSection {
 func helpMark(english []byte) string {
 	sum := sha256.Sum256(bytes.ReplaceAll(english, []byte("\r\n"), []byte("\n")))
 	return hex.EncodeToString(sum[:4])
-}
-
-// cloud hands the rest of the line to Testpilot Cloud, a program of its own,
-// as git does with a command it does not have itself.
-func cloud(args []string) error {
-	path, err := exec.LookPath("testpilot-cloud")
-	if err != nil {
-		return fmt.Errorf("testpilot cloud needs Testpilot Cloud, which is not on this computer. Get it at cloud.testpilot.ci")
-	}
-	cmd := exec.Command(path, args...)
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
-	return cmd.Run()
 }

@@ -72,7 +72,7 @@ func TestAuthorityFile(t *testing.T) {
 
 // SERVICE_CA takes a company's real chain, a root and three intermediates
 // with three more roots of a bundle, all of 4096 bits, and refuses a file
-// past 16 KB in the same sentence as Testpilot Cloud.
+// past 16 KB.
 func TestAuthorityRoom(t *testing.T) {
 	key, err := rsa.GenerateKey(rand.Reader, 4096)
 	if err != nil {

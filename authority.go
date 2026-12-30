@@ -28,11 +28,11 @@ import (
 // passes the line on in a variable of its environment, which holds 32 KB at
 // most. It is room for a company's chain, a root and three intermediates,
 // with a few more roots of a bundle beside them, at about 2 KB each for a
-// key of 4096 bits. Testpilot Cloud takes the same, with the same words.
+// key of 4096 bits.
 const authorityMost = 16 << 10
 
 // errAuthorityBig is said as it is, where other faults of the file are said
-// after its name, so that it is the same sentence as Testpilot Cloud's.
+// after its name.
 var errAuthorityBig = fmt.Errorf("SERVICE_CA may hold %d KB at most", authorityMost>>10)
 
 // An authority is what SERVICE_CA's file held.
