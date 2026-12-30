@@ -3,7 +3,7 @@ digits of the sha256 of the English it translates, then the topic. A
 section whose mark is not that of the English now is stale and is not
 shown.
 
-== 65fdc45e testpilot
+== 3d51a526 testpilot
 O Testpilot executa os seus jobs de CI em computadores que você já tem.
 Ele funciona com o CI que você usa hoje, como o GitHub ou o GitLab, e dá
 a cada job uma máquina nova.
@@ -56,7 +56,6 @@ Comandos
     testpilot why [runner] [file...]   ver por que o último job falhou
     testpilot open [runner] file...    explorar uma máquina que foi mantida
     testpilot remove                 tirar o Testpilot deste host
-    testpilot cloud ...              usar o Testpilot Cloud, se instalado
     testpilot help topic             ler sobre um tema
 
 Configurações
@@ -84,7 +83,6 @@ Os temas são
     split      dividir testes lentos entre várias máquinas
     agents     deixar agentes de IA testarem o próprio trabalho
     badge      mostrar os seus testes
-    cloud      executar jobs na sua conta na nuvem, com o Testpilot Cloud
     config     todas as configurações
 
 Esta tradução é nossa e não foi revisada por um falante nativo. Se
@@ -1991,27 +1989,3 @@ Para adicionar a linha, o App faz o GitHub avisar o nosso servidor
 quando os seus jobs começam e terminam. Ele não consegue ver o seu
 código.
 
-== 82b845d7 cloud
-O Testpilot Cloud é um programa separado e pago. Ele executa os seus
-jobs de CI em máquinas novas na sua própria conta do Google, da AWS ou
-do Azure, para GitHub, GitLab, Codeberg e Bitbucket. É grátis para
-repositórios públicos.
-
-Você não precisa dele para nada desta ajuda. O Testpilot grátis funciona
-igual com ou sem ele, e instalá-lo não muda nada aqui.
-
-Como conseguir
-
-Baixe-o aqui e instale-o ao lado do testpilot, como a página mostra.
-
-    https://cloud.testpilot.ci
-
-O testpilot cloud repassa o resto da linha para o Testpilot Cloud.
-Então isto mostra a ajuda dele, que cobre a configuração, o painel, a
-análise e o resto.
-
-    testpilot cloud help
-
-Sem o Testpilot Cloud instalado, o testpilot cloud diz isto.
-
-    testpilot: testpilot cloud needs Testpilot Cloud, which is not on this computer. Get it at cloud.testpilot.ci

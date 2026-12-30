@@ -2424,7 +2424,7 @@ func TestUpgradeNamesEveryRename(t *testing.T) {
 }
 
 func TestHelpTopics(t *testing.T) {
-	for _, topic := range []string{"testpilot", "setup", "badge", "agents", "backends", "services", "images", "labels", "logs", "security", "split", "cloud"} {
+	for _, topic := range []string{"testpilot", "setup", "badge", "agents", "backends", "services", "images", "labels", "logs", "security", "split"} {
 		if _, err := helpFiles.ReadFile("help/" + topic + ".txt"); err != nil {
 			t.Errorf("help %s: %v", topic, err)
 		}
@@ -2775,26 +2775,6 @@ func TestServices(t *testing.T) {
 				t.Errorf("%s check accepted a bad token", path)
 			}
 		})
-	}
-}
-
-// The cloud word hands its line to the other program and ends as it ends.
-func TestCloud(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("PATH", dir)
-	if err := cloud([]string{"status"}); err == nil || !strings.Contains(err.Error(), "not on this computer") || !strings.Contains(err.Error(), "cloud.testpilot.ci") {
-		t.Errorf("without the program it said %v", err)
-	}
-	pretender(t, dir, "testpilot-cloud")
-	t.Setenv("NOTES", dir)
-	t.Setenv("TESTPILOT_PRETEND", "+exit 7")
-	t.Setenv("PATH", dir+string(os.PathListSeparator)+"/usr/bin"+string(os.PathListSeparator)+"/bin")
-	err := cloud([]string{"scan", "--fail-on", "high", "a folder"})
-	if exit, ok := err.(*exec.ExitError); !ok || exit.ExitCode() != 7 {
-		t.Errorf("it ended with %v, and the program ended with 7", err)
-	}
-	if got, _ := os.ReadFile(filepath.Join(dir, "started")); string(got) != "scan\n--fail-on\nhigh\na folder\n" {
-		t.Errorf("the program was given %q", got)
 	}
 }
 

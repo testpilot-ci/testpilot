@@ -49,7 +49,6 @@ Commands
     testpilot why [runner] [file...]   show why the last job failed
     testpilot open [runner] file...    look around in a machine it kept
     testpilot remove                 take Testpilot off this host
-    testpilot cloud ...              run Testpilot Cloud, if it is installed
     testpilot help topic             read about a topic
 
 Settings
@@ -76,5 +75,4 @@ The topics are
     split      spread slow tests over several machines
     agents     let AI agents test their work
     badge      show off your tests
-    cloud      run jobs in your own cloud account, with Testpilot Cloud
     config     every setting
